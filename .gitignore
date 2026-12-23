@@ -1,0 +1,28 @@
+# Build output
+/target/
+**/target/
+
+# Runtime data and local logs
+KOKATaiData/
+*.db
+*.db-shm
+*.db-wal
+*.log
+logs/
+
+# IDE / OS noise
+.vscode/
+.idea/
+*.user
+.DS_Store
+Thumbs.db
+
+# Local secrets and environment files
+.env
+*.local
+
+# Reference checkouts are read-only study material, not part of this repository
+/reference/
+
+# Local packaging output
+/dist/

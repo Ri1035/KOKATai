@@ -1,0 +1,22 @@
+{
+    "name": "KOKATai",
+    "description": "__MSG_extDescription__",
+    "default_locale": "en",
+    "version": "1.0",
+    "icons": {
+        "48": "icon48.png",
+        "128": "icon128.png"
+    },
+    "manifest_version": 3,
+    "minimum_chrome_version": "116",
+    "action": {
+        "default_icon": "icons/socket-inactive.png"
+    },
+    "background": {
+        "service_worker": "service-worker.js",
+        "type": "module"
+    },
+    "permissions": [
+        "tabs"
+    ]
+}

@@ -2,6 +2,68 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v1.1 — 2026-12-24
+
+### 目标与路线调整
+
+- v1.0 的 egui 界面与独立守护进程由用户评审后停止继续迭代，v1.1 改为直接采用开源 Tai 2.5.0 的完整桌面应用壳，保留 KOKATai 品牌与本地适配。
+- 上游源码固定为 `reference/tai-master`（以 `C:\Users\KOKA\Desktop\KOKATai\reference\tai-master` 内的完整仓为准）。原 `reference/tai-v1.5.0.6` 仅作旧版数据格式参考。
+- 目标：单一 `kokatai.exe` 提供采集、界面、托盘与回环服务；兼容 `%LOCALAPPDATA%\KOKATai` 历史数据；版本号遵循 `v1.1` / 内部 `1.1.0`。
+
+### 实现
+
+- 复制 `reference/tai-master/rust/app` 到 `app/`（Vue 3 + TypeScript + Vite + ECharts + Tauri 2 + `src-tauri` 壳）；移除 `crates/kokatai`，workspace 成员改为 `crates/tai-core` 与 `app/src-tauri`。
+- Tauri 配置：productName `KOKATai`、identifier `io.github.ri1035.kokatai`、窗口标题 `KOKATai`、版本 `1.1.0`；前端的品牌、图标与页面文案替换为 KOKATai，旧版导入提示保留“Tai 1.x”指代。
+- 数据目录：`root_dir()` 改为 `%LOCALAPPDATA%\KOKATai`，`TAI_ROOT` 用于开发/测试隔离（该模式跳过系统自启与 WebSocket 服务）；`TAI_ROOT` 下同样不写入启动项。
+- 更新检查：`tai-core` 的更新 API 指向 `Ri1035/KOKATai` 的 GitHub Release；默认关闭，手动检查只打开本仓库发布页。
+- 自启：安装脚本写入 HKCU Run `"<安装目录>\kokatai.exe" --selfStart`；应用启动时由 Tauri autostart 插件与 `diagnostics::check_autostart` 同步配置；自启动只显示托盘，手动启动显示主窗口。
+- 新版使用 Tauri 单实例插件；托盘、关闭到托盘、暂停/继续、实时组件与设置页由上游壳提供。
+- 打包新增 `custom-protocol` feature（`tauri/custom-protocol`）以把 `app/dist` 嵌入 release exe；未启用时 WebView2 访问 `localhost` 会 `ERR_CONNECTION_REFUSED`。
+- 修正 `tai-core` 导出测试中的 `Tai` 文件前缀断言与英文旧版导入提示，使品牌替换后的测试与界面一致。
+- 扩充安装脚本：清理 v1.0 `kokataid.exe`、部署单文件 exe、按需写入自启项、首次安装时写入最小 `AppConfig.json`；打包脚本校验 `VERSION`、`package.json`、`tauri.conf.json`、扩展 manifest 与 Cargo workspace 版本的一致性。
+
+### 验证环境
+
+- Windows 11 家庭中文版，Build 26300，2560×1600 @150%。
+- rustc / cargo 1.100.1（`%USERPROFILE%\.cargo\bin\cargo.exe`，当前 shell PATH 需显式补全）；Node 24.13.0；npm 随 Node 安装。
+- 历史数据：`%LOCALAPPDATA%\KOKATai\Data\data.db` 约 4.7 MiB，来自旧版 Tai 实测迁移。
+
+### 构建与测试
+
+- 前端：`npm ci --no-audit --no-fund`（60 packages）；`npm run build`（含 `vue-tsc --noEmit`）通过，Vite 产物位于 `app\dist`。
+- Rust：`cargo test --workspace` 通过：409 passed，0 failed，7 ignored（`tai-core` 库测试 408 + C# 兼容性 1；`kokatai-app` 无单元测试）。首次运行时发现 2 个导出文件名断言仍期望旧品牌，已更新为 `KOKATai-*` 后复跑通过。
+- Release：`cargo build --release -p kokatai-app --features custom-protocol` 成功；`target\release\kokatai.exe` 16,927,232 字节。
+- 说明：首轮 release 构建未带 `custom-protocol`，启动后界面报 `localhost` 连接拒绝；带 feature 重建后界面正常渲染。
+
+### 运行时验证
+
+- 沙盒（`TAI_ROOT=%TEMP%\kokatai-v11-test`）：从真实库备份加载历史数据；日志确认不启动 WebSocket、不写系统自启；窗口 1642×1093，界面正常显示。
+- 真实数据（默认目录）：日志显示 `KOKATai 1.1.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`；数据库 4.7 MB 打开且无新增表/列；`tracker started`；`websocket server listening on 127.0.0.1:8908`；浏览器扩展连接 `ego (1 connected), sent sleep`。
+- WebSocket：Node 24 内置 WebSocket 连接 `ws://127.0.0.1:8908/TaiWebSentry`，发送 `ping` 与 `chrome://settings` 测试消息；服务端正常接受，忽略 URL 消息，未改动数据库。
+- 界面：以 PrintWindow 截取真实数据窗口保存为 `docs\screenshot-v1.1.png`（1642×1093）；`IsTitleNoticeShown` 首次提示保存后重启，toast 消失，界面显示真实历史数据。
+- 自启：安装验证后，系统 Run 项指向安装目录的 `kokatai.exe --selfStart`，日志确认 `autostart: setting true, system entry consistent`。
+
+### 打包与安装验证
+
+- 打包脚本 `scripts\package.ps1` 在 Windows PowerShell 5.1 下通过：校验各版本一致，前端构建（60 packages，Vite 产物 1161 modules）与 release 构建成功，产出 `dist\KOKATai-v1.1-windows-x64.zip` 与 `.sha256`。
+- 首轮打包在覆盖 `target\release\kokatai.exe` 时因程序正在运行而失败；脚本已在 release 构建前停止 `kokatai` 进程，并让 `tai-core` 继承工作区版本 `1.1.0`，随后打包成功。
+- 安装验证：将 7.1 MB 的发布 zip 解压到临时目录，以 Windows PowerShell 5.1 执行 `install.ps1`，退出码 0。单个 `kokatai.exe`（16,927,232 字节）复制到 `%LOCALAPPDATA%\Programs\KOKATai`，旧版 `kokataid.exe` 被清除；HKCU Run 写入 `"C:\Users\KOKA\AppData\Local\Programs\KOKATai\kokatai.exe" --selfStart`；安装目录 exe 的 SHA-256 与 `target\release\kokatai.exe` 一致。
+- 安装后实机运行：进程标题 `KOKATai`，单实例监听 `127.0.0.1:8908`；日志显示数据目录 `C:\Users\KOKA\AppData\Local\KOKATai`、历史库 4.7 MB 加载、tracker 启动、`autostart: setting true, system entry consistent`；浏览器扩展 `ego` 自动重连并收到 `sleep` 同步。
+
+### 已知限制
+
+- 发布包未签名，可能触发 SmartScreen；WebView2 Runtime 依赖系统已有版本。
+- 未做 24 小时稳定性采样与全量内存基准；单进程工作集约 41 MB，不包含 WebView2 子进程。
+- 网站统计依赖扩展上报；旧版网站图标绝对路径可能失效。
+- 旧版 Tai 的计划任务清理在部分系统需要管理员确认；安装脚本不会删除旧版数据目录。
+
+### 发布信息
+
+- 仓库：https://github.com/Ri1035/KOKATai
+- 版本：v1.1（2026-12-24），标签 `v1.1`
+- 发布包：`dist\KOKATai-v1.1-windows-x64.zip` 与 `.sha256`
+- 发布说明：见 `CHANGELOG.md` 与 GitHub Release（https://github.com/Ri1035/KOKATai/releases/tag/v1.1）
+
 ## v1.0 — 2026-12-24
 
 ### 目标

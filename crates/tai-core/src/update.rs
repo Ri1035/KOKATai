@@ -8,8 +8,8 @@ use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-const LATEST: &str = "https://api.github.com/repos/woijfwefw/Tai/releases/latest";
-const RELEASES: &str = "https://github.com/woijfwefw/Tai/releases";
+const LATEST: &str = "https://api.github.com/repos/Ri1035/KOKATai/releases/latest";
+const RELEASES: &str = "https://github.com/Ri1035/KOKATai/releases";
 /// In `Data/`, next to the config.
 pub const STATE_FILE: &str = "update-state.json";
 
@@ -52,7 +52,7 @@ impl State {
 pub fn fetch_latest() -> Result<Release> {
     let agent = ureq::Agent::new_with_config(
         ureq::Agent::config_builder()
-            .user_agent("Tai")
+            .user_agent("KOKATai")
             .https_only(true)
             .timeout_connect(Some(Duration::from_secs(5)))
             .timeout_global(Some(Duration::from_secs(10)))

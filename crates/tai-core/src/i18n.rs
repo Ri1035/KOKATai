@@ -128,7 +128,7 @@ pub fn trn(base: &'static str, n: i64, args: &[(&str, &dyn Display)]) -> String 
 pub fn tray_tooltip(paused: bool, today: Option<i64>) -> String {
     let dur = today.map(crate::timeutil::dur_text);
     match (paused, dur) {
-        (false, None) => "Tai".into(),
+        (false, None) => "KOKATai".into(),
         (true, None) => tr("rs.tip.paused").into(),
         (false, Some(dur)) => trf("rs.tip.today", &[("dur", &dur)]),
         (true, Some(dur)) => trf("rs.tip.pausedToday", &[("dur", &dur)]),
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn tooltip_of_the_tray() {
         let all = || [tray_tooltip(false, None), tray_tooltip(true, None), tray_tooltip(false, Some(11520)), tray_tooltip(true, Some(11520))];
-        assert_eq!(all(), ["Tai", "Tai · 已暂停", "Tai · 今天 3小时 12分", "Tai · 已暂停 · 今天 3小时 12分"]);
-        assert_eq!(with_lang("en", all), ["Tai", "Tai · Paused", "Tai · 3h 12m today", "Tai · Paused · 3h 12m today"]);
+        assert_eq!(all(), ["KOKATai", "KOKATai · 已暂停", "KOKATai · 今天 3小时 12分", "KOKATai · 已暂停 · 今天 3小时 12分"]);
+        assert_eq!(with_lang("en", all), ["KOKATai", "KOKATai · Paused", "KOKATai · 3h 12m today", "KOKATai · Paused · 3h 12m today"]);
     }
 }

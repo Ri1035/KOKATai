@@ -1,24 +1,30 @@
 # KOKATai
 
-查看这台 Windows 电脑上每个应用和网站用了多久。数据只保存在本机。
+本地优先的 Windows 电脑用量统计工具：记录前台应用与浏览器网站的使用时长，提供总览、趋势、分类、提醒与导入导出。
 
-![KOKATai 主界面](docs/screenshot-v1.0.png)
+![KOKATai 主界面](docs/screenshot-v1.1.png)
 
-KOKATai 的应用/网站采集核心基于开源项目 [Tai](https://github.com/woijfwefw/Tai)（MIT）的 Rust 版本，桌面界面与查询部分为独立实现，并保留原项目许可声明。
+KOKATai 基于开源项目 [Tai](https://github.com/woijfwefw/Tai) 2.5.0（MIT）的 Rust 核心与桌面端实现，完成界面、品牌、数据目录、更新源与安装方式的本地化适配，并保留上游许可声明。
 
 ## 当前版本
 
-- 版本见根目录 `VERSION` 文件，当前为 `v1.0`。
-- 组成：
-  - `kokataid.exe`：后台采集服务，基于 Tai 核心库；
-  - `kokatai.exe`：轻量桌面界面（egui），读取本地 SQLite 统计数据；
-  - `extension/chrome`：Chrome / Edge 网页用时采集扩展（Manifest V3）。
+- 版本见根目录 `VERSION`，当前为 `v1.1`；扩展版本为 `1.1`。
+- 单个 `kokatai.exe` 同时包含采集、存储、托盘、图表界面与本地 WebSocket 服务。
+- `extension/chrome`：Chrome / Edge 网页用时扩展（Manifest V3，仅申请 `tabs` 权限）。
+
+## 功能
+
+- 概览：今日屏幕时间、应用/网站排行、时段热力、应用趋势、月度对比。
+- 明细：应用与网站历史、单个应用或网站详情、按窗口标题查看。
+- 分类：应用/网站分类、归类规则、导入导出分类。
+- 设置：采集与自启、语言、外观、忽略名单、提醒、备份与恢复、旧版导入、实时显示（任务栏计时/桌面统计）。
+- 关闭主窗口后继续在托盘运行；托盘菜单可暂停记录、显示实时组件或退出。
 
 ## 安装与运行
 
-### 推荐：使用安装脚本
+### 推荐：PowerShell 安装
 
-解压发布压缩包后，在该目录打开 PowerShell：
+解压发布压缩包后，在解压目录打开 PowerShell：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -26,60 +32,75 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 脚本会：
 
-1. 关闭正在运行的 KOKATai 进程（用于覆盖更新）；
-2. 将程序复制到 `%LOCALAPPDATA%\Programs\KOKATai`；
-3. 注册当前用户登录自启：只启动后台服务 `kokataid.exe`，不弹出窗口；
-4. 立即启动后台服务。
+1. 关闭正在运行的 `kokatai.exe`（包括 v1.0 的后台服务 `kokataid.exe`）；
+2. 将程序、文档与扩展复制到 `%LOCALAPPDATA%\Programs\KOKATai`；
+3. 注册当前用户启动项：`"<安装目录>\kokatai.exe" --selfStart`；
+4. 启动 KOKATai。自启动时只显示托盘，手动启动时会显示主窗口。
 
-参数：`-NoStartup` 不注册自启，`-NoStart` 不立即启动后台。重复运行脚本即可更新程序；历史数据位于 `%LOCALAPPDATA%\KOKATai`，不会被覆盖。
-
-打开 `kokatai.exe` 查看统计。若后台服务未运行，界面会在同目录寻找并自动启动 `kokataid.exe`。
+参数：`-InstallDir <目录>` 自定义安装目录；`-NoStartup` 不注册自启；`-NoStart` 安装后不立即启动。重复运行脚本用于升级，历史数据保存在 `%LOCALAPPDATA%\KOKATai`，不会被覆盖。
 
 ### 便携运行
 
-1. 直接运行 `kokatai.exe`，或先运行 `kokataid.exe` 独立采集；
-2. Chrome / Edge 安装扩展：打开扩展管理页，启用开发者模式，选择“加载已解压的扩展程序”，指向 `extension/chrome`；
-3. 数据默认保存在 `%LOCALAPPDATA%\KOKATai`。可用 `--data <目录>` 或环境变量 `KOKATAI_DATA` 指定其他目录（界面与后台服务均支持）。
+1. 直接运行 `kokatai.exe`。
+2. 打开 `chrome://extensions` 或 `edge://extensions`，开启开发者模式，选择“加载已解压的扩展程序”，指向 `extension/chrome`。
+3. 数据默认保存在 `%LOCALAPPDATA%\KOKATai`。
 
-### 从旧版 Tai 迁移数据
+需要 Windows 10/11 x64 与 WebView2 Runtime（Windows 11 与新版 Edge 通常已自带）。
 
-旧版 Tai 与 KOKATai 使用同一个浏览器扩展端口（`127.0.0.1:8908`），同一时间只能运行一个后台服务。
+### 从旧版 Tai / KOKATai v1.0 迁移
 
-1. 退出旧版 Tai 和 KOKATai，取消旧版 Tai 的开机启动项或计划任务；
-2. 备份旧版数据目录；
-3. 将旧版目录中的 `Data`、`AppIcons`、`WebFavicons` 复制到 `%LOCALAPPDATA%\KOKATai\`（如使用便携数据目录，则复制到该目录）；
-4. 启动 `kokatai.exe`。首次打开旧库时核心会自动补充新表与索引，原有记录保留。
-
-迁移只读取/复制旧数据，不会改动旧目录。确认新版本正常前保留旧版备份与旧版程序。
+- **KOKATai v1.0 → v1.1**：直接覆盖安装并启动，沿用同一个数据目录，历史记录与设置保留。
+- **旧版 Tai（1.x，.NET）**：在设置页“数据 → 导入…”中选择旧版目录或备份文件，可选择“合并”或“替换”；导入前自动备份当前数据，并可一并处理旧版自启项。
+- 也可以手工复制旧数据目录中的 `Data`、`AppIcons`、`WebFavicons` 到 `%LOCALAPPDATA%\KOKATai\`，再启动 KOKATai。
+- 旧版 Tai 与扩展都使用 `8908` 端口，同一时间只保留一个记录服务；确认新版正常前保留旧目录与备份。
 
 ### 卸载
 
-关闭 `kokatai.exe` 和 `kokataid.exe`，删除 `%LOCALAPPDATA%\Programs\KOKATai`，并在注册表 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 中删除 `KOKATai` 值。是否删除 `%LOCALAPPDATA%\KOKATai` 内的历史数据由你决定。
+在设置页退出 KOKATai，删除 `%LOCALAPPDATA%\Programs\KOKATai`，并在 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 中删除 `KOKATai` 值。历史数据位于 `%LOCALAPPDATA%\KOKATai`，是否删除自行决定。
 
-## 数据与安全
+## 数据与网络
 
-- 应用用时来自 Tai 核心的窗口跟踪器；
-- 网站用时来自浏览器扩展，经本机回环 WebSocket（`127.0.0.1:8908/TaiWebSentry`）发给后台服务；
-- 桌面界面只读查询 `Data/data.db`，后台服务停止时仍可查看已有数据；
-- 后台服务只监听回环地址，不接收外部网络连接；数据、日志均保存在本机，无云端上传。
+- 应用用时由 Tai 核心的前台窗口跟踪器记录；窗口标题在首次启动提示后按设置记录，不记录标题的应用可在设置中配置。
+- 网站用时由扩展上报到 `ws://127.0.0.1:8908/TaiWebSentry`，服务只监听回环地址。
+- 数据与日志保存在 `%LOCALAPPDATA%\KOKATai`（`Data\data.db`、`Log\`、图标缓存）；默认不上传任何数据。
+- 开发/测试可用环境变量 `TAI_ROOT` 指定数据目录；该模式不注册系统自启，也不启动扩展端口。
+- 更新检查默认关闭；手动点击“检查更新”或开启后，只访问本仓库的 GitHub Release 页面，不自动下载安装。
 
-已知限制与统计口径见 `CHANGELOG.md` 与 Tai 核心的原始行为。界面当前只提供应用/网站排行与近 7 天趋势，分类、导出等功能尚未接入界面。
+## 已知限制
+
+- 发布包为未签名的便携目录 + PowerShell 安装脚本，首次运行可能触发 Windows SmartScreen 提示。
+- 网站统计依赖手动加载的扩展；未运行 KOKATai 时网站记录不会入库。
+- 旧版数据中可能存在旧安装目录的网站图标绝对路径，迁移后部分图标可能缺失，不影响时长统计。
+- 统计规则、闲置判定与历史数据口径沿用 Tai 核心；旧版 Tai 留下的历史总量差异保留在旧库中。
 
 ## 开发
 
-需要 Rust 1.85 或更新版本。
+需要 Rust 1.85+、Node.js 20+ 与 npm。
 
 ```powershell
-cargo test
-cargo build --release
+# 前端
+cd app
+npm ci
+npm run build
+cd ..
+
+# 测试
+cargo test --workspace
+
+# 独立 Release 构建（custom-protocol 会把前端资源嵌入 exe）
+cargo build --release -p kokatai-app --features custom-protocol
 ```
 
-产物在 `target\release\`：`kokataid.exe`、`kokatai.exe`。打包发布：
+打包：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1
 ```
 
-## 许可
+产物位于 `target\release\kokatai.exe` 或 `dist\KOKATai-v1.1-windows-x64.zip`。版本与日志记录规则见 `CHANGELOG.md`、`docs/DEVLOG.md`。
 
-MIT。上游版权：Copyright (c) 2022 Plan shit。详见 `LICENSE`。
+## 许可与上游
+
+- 本项目：MIT，见 `LICENSE`。
+- 上游项目：[Tai](https://github.com/woijfwefw/Tai)，MIT，Copyright (c) 2022 Plan shit；核心固定自 Tai 2.5.0（commit 70a6505）。
+- 上游来源：`reference/tai-master` 保存完整上游源码，主要适配集中在 `app/`、`crates/tai-core/` 的品牌、数据目录、更新源与自定义协议打包配置。

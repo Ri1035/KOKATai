@@ -26,3 +26,8 @@ Thumbs.db
 
 # Local packaging output
 /dist/
+
+# Frontend dependencies and build output
+/app/node_modules/
+/app/dist/
+/app/src-tauri/gen/

@@ -1,0 +1,40 @@
+[package]
+name = "kokatai-app"
+description = "KOKATai - Windows app and website usage tracker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "kokatai_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "kokatai"
+path = "src/main.rs"
+
+[features]
+# Embed the built frontend into the executable (release builds).
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2.6", features = [] }
+
+[dependencies]
+tai-core.workspace = true
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+parking_lot.workspace = true
+tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2.4"
+tauri-plugin-autostart = "2.5"
+tauri-plugin-dialog = "2.7"
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+# the version wry uses: its webview is handed to it
+webview2-com = "0.39"

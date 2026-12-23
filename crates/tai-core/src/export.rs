@@ -182,11 +182,11 @@ mod tests {
         };
         let (zh, en) = (files("zh-CN", t.date()), files("en", t.date()));
         let names = |f: &[(String, String)]| f.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
-        assert_eq!(names(&zh), ["Tai数据(2026年01月)-每日.csv", "Tai数据(2026年01月)-时段.csv", "Tai网页统计数据(2026年01月).csv"]);
-        assert_eq!(names(&en), ["Tai-apps-2026-01-daily.csv", "Tai-apps-2026-01-hourly.csv", "Tai-websites-2026-01.csv"]);
+        assert_eq!(names(&zh), ["KOKATai数据(2026年01月)-每日.csv", "KOKATai数据(2026年01月)-时段.csv", "KOKATai网页统计数据(2026年01月).csv"]);
+        assert_eq!(names(&en), ["KOKATai-apps-2026-01-daily.csv", "KOKATai-apps-2026-01-hourly.csv", "KOKATai-websites-2026-01.csv"]);
         let next = NaiveDate::from_ymd_opt(2026, 2, 3).unwrap();
-        assert_eq!(files("zh-CN", next)[0].0, "Tai数据(2026年01月-2026年02月)-每日.csv");
-        assert_eq!(files("en", next)[0].0, "Tai-apps-2026-01_2026-02-daily.csv");
+        assert_eq!(files("zh-CN", next)[0].0, "KOKATai数据(2026年01月-2026年02月)-每日.csv");
+        assert_eq!(files("en", next)[0].0, "KOKATai-apps-2026-01_2026-02-daily.csv");
         let heads: Vec<_> = en.iter().map(|(_, s)| s.lines().next().unwrap()).collect();
         assert_eq!(heads, ["\u{feff}Date,App,Description,Seconds,Category", "\u{feff}Hour,App,Description,Seconds,Category", "\u{feff}Time,Title,URL,Seconds"]);
         for ((_, a), (_, b)) in zh.iter().zip(&en) {
@@ -236,7 +236,7 @@ mod tests {
         assert_eq!(after.len(), 4);
         assert_eq!((&after[0], &after[2]), (&before[0], &before[2]));
         assert_eq!(after[1].1, before[1].1.replace("word,,100,Work", "word,,50,Work"));
-        assert_eq!(after[3].0, "Tai-windows-2026-01.csv");
+        assert_eq!(after[3].0, "KOKATai-windows-2026-01.csv");
         assert_eq!(
             after[3].1,
             "\u{feff}Hour,App,Window,Seconds,Category\n\

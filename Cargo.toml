@@ -1,8 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/tai-core", "crates/kokatai"]
+members = ["crates/tai-core", "app/src-tauri"]
 
 [workspace.package]
+version = "1.1.0"
 edition = "2021"
 license = "MIT"
 rust-version = "1.85"
@@ -58,7 +59,7 @@ features = [
 ]
 
 [profile.release]
-lto = "thin"
+lto = true
 codegen-units = 1
 strip = true
 opt-level = "s"

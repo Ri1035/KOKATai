@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// A 屏幕时间 area (design/13 §8.3 A). Linear segments (no smoothing, so nothing overshoots), fixed left gutter so the
-// HTML strip under the plot lines up with the hour bands.
+// A 屏幕时间 area (design/13 §8.3 A), drawn as a small native SVG instead of loading ECharts:
+// linear segments (no smoothing, so nothing overshoots), fixed left gutter so the HTML strip under the plot lines up
+// with the hour bands.
 //   hourly: apps per clock hour (y fixed 0–60m), web drawn INSIDE the apps area (subset, never stacked), the previous
 //           day as a thin dashed muted line, and under the hour axis a row of each hour's leading app ICON (identity
 //           comes from the icon, never a colour key): consecutive hours with the same leader merge into one run = one
@@ -10,10 +11,28 @@
 //           average as a short tick on the y axis only (no line across the plot).
 import { computed, ref } from "vue";
 import { t as tx } from "../../i18n";
-import Chart from "../Chart.vue";
+import ChartCallout from "../charts/ChartCallout.vue";
+import Icon from "../Icon.vue";
 import AppIcon from "../AppIcon.vue";
 import { useSize } from "./useSize";
-import { ANIM, GRID_DASH, TICK_FS, alpha, areaFill, cssColor, durAxis, durShort, hideTip, hourRange, showTip, sparseInterval, tip, tipRow, tipTitle, tokens, type CalloutFn } from "../../lib/charts";
+import {
+  GRID_DASH,
+  alpha,
+  areaFill,
+  cssColor,
+  durAxis,
+  durShort,
+  hideTip,
+  hourRange,
+  showTip,
+  sparseInterval,
+  tip,
+  tipRow,
+  tipTitle,
+  tokens,
+  type CalloutContent,
+  type CalloutFn,
+} from "../../lib/charts";
 
 /** the leading app of one clock hour (hourly strip) */
 export interface StripApp {
@@ -92,7 +111,7 @@ function onRunClick(ev: MouseEvent, r: { start: number; end: number }) {
 }
 const empty = computed(() => !props.apps.some((v) => (v ?? 0) > 0) && !props.prev.some((v) => (v ?? 0) > 0));
 const hasWeb = computed(() => props.web.some((v) => (v ?? 0) > 0));
-const n = computed(() => props.labels.length);
+const n = computed(() => Math.max(1, props.labels.length));
 
 function runs(idx: number[]): [number, number][] {
   const s = [...new Set(idx)].filter((i) => i >= 0 && i < n.value).sort((a, b) => a - b);
@@ -105,114 +124,242 @@ function runs(idx: number[]): [number, number][] {
   return out;
 }
 
-const option = computed(() => {
+const scale = computed(() => {
+  if (hourly.value) return { max: 3600, interval: 1800, label: (v: number) => (v ? `${v / 60}m` : "0") };
+  const peak = Math.max(60, ...props.apps.map((v) => v ?? 0), ...props.prev.map((v) => v ?? 0));
+  const ax = durAxis(peak);
+  return { max: ax.max, interval: ax.interval, label: ax.axisLabel.formatter };
+});
+type Geo = {
+  width: number;
+  left: number;
+  right: number;
+  plotW: number;
+  top: number;
+  bottom: number;
+  plotH: number;
+  max: number;
+  ticks: { v: number; y: number; label: string }[];
+  yAt: (v: number) => number;
+};
+const geom = computed<Geo>(() => {
+  const width = Math.max(1, boxW.value);
+  const left = LEFT;
+  const right = Math.max(LEFT + 1, width - RIGHT);
+  const plotW = Math.max(1, right - left);
+  const top = 6;
+  const bottom = Math.max(top + 10, props.height - (showStrip.value ? 20 + STRIP_H : 18));
+  const plotH = Math.max(1, bottom - top);
+  const { max, interval, label } = scale.value;
+  const yAt = (v: number) => bottom - (Math.min(max, Math.max(0, v)) / max) * plotH;
+  const ticks: { v: number; y: number; label: string }[] = [];
+  for (let v = 0; v <= max + 1e-6; v += interval) ticks.push({ v, y: yAt(v), label: label(v) });
+  return { width, left, right, plotW, top, bottom, plotH, max, ticks, yAt };
+});
+function xAt(i: number): number {
+  const g = geom.value;
+  if (hourly.value) return g.left + ((i + 0.5) / n.value) * g.plotW;
+  return n.value === 1 ? g.left + g.plotW / 2 : g.left + (i / (n.value - 1)) * g.plotW;
+}
+
+const paths = computed(() => {
+  const g = geom.value;
+  const yAt = g.yAt;
+  const f = (v: number) => +v.toFixed(1);
+  const line = (vals: (number | null | undefined)[]) => {
+    let d = "";
+    let pen = false;
+    vals.forEach((v, i) => {
+      if (v == null || i >= n.value) {
+        pen = false;
+        return;
+      }
+      const p = `${f(xAt(i))} ${f(yAt(v))}`;
+      d += pen ? ` L${p}` : ` M${p}`;
+      pen = true;
+    });
+    return d ? d.slice(1) : "";
+  };
+  const area = (vals: (number | null | undefined)[]) => {
+    let d = "";
+    let run: { x: number; y: number }[] = [];
+    const flush = () => {
+      if (run.length > 1)
+        d += ` M${f(run[0].x)} ${f(g.bottom)} L${run.map((p) => `${f(p.x)} ${f(p.y)}`).join(" L")} L${f(run[run.length - 1].x)} ${f(g.bottom)} Z`;
+      run = [];
+    };
+    vals.forEach((v, i) => {
+      if (v == null || i >= n.value) flush();
+      else run.push({ x: xAt(i), y: yAt(v) });
+    });
+    flush();
+    return d;
+  };
+  return {
+    apps: line(props.apps),
+    appsArea: area(props.apps),
+    web: hasWeb.value ? line(props.web) : "",
+    webArea: hasWeb.value ? area(props.web) : "",
+    prev: props.prev.some((v) => (v ?? 0) > 0) ? line(props.prev) : "",
+  };
+});
+const shadeBands = computed(() => {
+  if (hourly.value || n.value < 2) return [];
+  const out: { x: number; w: number; key: string }[] = [];
+  for (const [ra, rb] of runs(props.shade)) {
+    let a = ra;
+    let b = rb;
+    if (a === b) {
+      if (a > 0) a -= 1;
+      else b = Math.min(n.value - 1, a + 1);
+    }
+    const x1 = a === 0 ? geom.value.left : (xAt(a - 1) + xAt(a)) / 2;
+    const x2 = b >= n.value - 1 ? geom.value.right : (xAt(b) + xAt(b + 1)) / 2;
+    if (x2 > x1) out.push({ x: x1, w: x2 - x1, key: `${a}-${b}` });
+  }
+  return out;
+});
+const xLabels = computed(() => {
+  const mode = sparseInterval(n.value, hourly.value ? "hour" : "auto", 6);
+  const out: { i: number; x: number; label: string }[] = [];
+  props.labels.forEach((label, i) => {
+    const show = typeof mode === "function" ? mode(i) : i % (mode + 1) === 0;
+    if (show) out.push({ i, x: xAt(i), label });
+  });
+  return out;
+});
+const colors = computed(() => {
   const t = tokens();
   const c1 = cssColor("var(--chart-1)");
   const c2 = cssColor("var(--chart-2)");
-  const muted = t.avg;
-  const peak = Math.max(60, ...props.apps.map((v) => v ?? 0), ...props.prev.map((v) => v ?? 0));
-  const ax = hourly.value
-    ? { type: "value" as const, max: 3600, interval: 1800, axisLabel: { formatter: (v: number) => (v ? `${v / 60}m` : "0") } }
-    : durAxis(peak);
-  const base = {
-    type: "line",
-    symbol: "circle",
-    symbolSize: 5,
-    showSymbol: false,
-    smooth: false,
-    connectNulls: false,
-    emphasis: { disabled: true },
-    animationDuration: ANIM.enter,
-    animationEasing: ANIM.easing,
-  };
-  const shadeRuns = hourly.value ? [] : runs(props.shade);
-  const series: any[] = [
-    {
-      ...base,
-      id: "apps",
-      name: tx("common.apps"),
-      data: props.apps,
-      lineStyle: { width: 2, color: c1, join: "round" },
-      itemStyle: { color: c1, borderColor: t.card, borderWidth: 1 },
-      areaStyle: { opacity: 1, color: areaFill(c1, 0.26) },
-      z: 3,
-      ...(shadeRuns.length
-        ? {
-            markArea: {
-              silent: true,
-              animation: false,
-              itemStyle: { color: alpha(t.fg, 0.04) },
-              // category bounds snap to indices: a one-day run (window edge) borrows its neighbour
-              data: shadeRuns.map(([a, b]) => (a === b ? (a > 0 ? [a - 1, a] : [a, Math.min(n.value - 1, a + 1)]) : [a, b]).map((x) => ({ xAxis: x }))),
-            },
-          }
-        : {}),
-    },
-  ];
-  if (hourly.value && hasWeb.value)
-    series.push({
-      ...base,
-      id: "web",
-      name: tx("ov.screen.series.web"),
-      data: props.web,
-      lineStyle: { width: 1, color: alpha(c2, 0.9) },
-      itemStyle: { color: c2 },
-      areaStyle: { opacity: 1, color: areaFill(c2, 0.35) },
-      z: 4,
-      silent: true,
-    });
-  if (props.prev.some((v) => (v ?? 0) > 0))
-    series.push({
-      ...base,
-      id: "prev",
-      name: tx("ov.screen.series.prev"),
-      data: props.prev,
-      silent: true,
-      lineStyle: { width: 1.25, color: alpha(muted, 0.9), type: [4, 3] },
-      itemStyle: { color: muted },
-      z: 2,
-    });
-  const yAxes: any[] = [
-    {
-      ...ax,
-      min: 0,
-      position: "left",
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: { show: true, lineStyle: { color: t.grid, width: 1, type: GRID_DASH } },
-      axisLabel: { ...ax.axisLabel, color: t.muted, fontSize: TICK_FS, margin: 6 },
-    },
-  ];
-  if (!hourly.value && props.avg > 0)
-    yAxes.push({
-      type: "value",
-      min: 0,
-      max: ax.max,
-      position: "left",
-      axisLine: { show: false },
-      splitLine: { show: false },
-      axisLabel: { show: false },
-      axisTick: { show: true, inside: true, length: 6, customValues: [props.avg], lineStyle: { color: muted, width: 2 } },
-    });
   return {
-    grid: { left: LEFT, right: RIGHT, top: 6, bottom: showStrip.value ? 20 + STRIP_H : 18, containLabel: false },
-    xAxis: {
-      type: "category",
-      boundaryGap: hourly.value,
-      data: props.labels,
-      axisTick: { show: false },
-      axisLine: { show: false },
-      axisLabel: { color: t.muted, fontSize: TICK_FS, margin: 6, interval: sparseInterval(n.value, hourly.value ? "hour" : "auto", 6), hideOverlap: true },
-    },
-    yAxis: yAxes,
-    series,
+    c1,
+    c2,
+    card: t.card,
+    grid: t.grid,
+    muted: t.muted,
+    shade: alpha(t.fg, 0.04),
+    area1: areaFill(c1, 0.26),
+    area2: areaFill(c2, 0.35),
+    web: alpha(c2, 0.9),
+    prev: alpha(t.avg, 0.9),
   };
 });
+const dash = GRID_DASH.join(" ");
+const avgY = computed(() => geom.value.yAt(props.avg));
+
+const svg = ref<SVGSVGElement>();
+const hoverIdx = ref<number | null>(null);
+const activeIdx = computed(() => hoverIdx.value);
+const calloutContent = computed<CalloutContent | null>(() => (props.callout && activeIdx.value != null ? props.callout(activeIdx.value) : null));
+const calloutPos = computed(() => {
+  const i = activeIdx.value;
+  if (i == null || !calloutContent.value) return null;
+  const g = geom.value;
+  return { x: xAt(i), top: g.top, bottom: g.bottom, width: g.width };
+});
+const activePoint = computed(() => {
+  const i = activeIdx.value;
+  if (i == null || i >= n.value) return null;
+  const v = props.apps[i];
+  if (v == null) return null;
+  return { x: xAt(i), y: geom.value.yAt(v) };
+});
+
+function idxFromEvent(ev: MouseEvent): number | null {
+  const el = svg.value;
+  if (!el) return null;
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const g = geom.value;
+  const x = ((ev.clientX - rect.left) / rect.width) * g.width;
+  const y = ((ev.clientY - rect.top) / rect.height) * props.height;
+  if (x < g.left || x > g.right || y < g.top || y > g.bottom) return null;
+  const count = props.labels.length;
+  if (count <= 0) return null;
+  if (hourly.value) {
+    const i = Math.floor(((x - g.left) / g.plotW) * count);
+    return Math.max(0, Math.min(count - 1, i));
+  }
+  if (count === 1) return 0;
+  const i = Math.round(((x - g.left) / g.plotW) * (count - 1));
+  return Math.max(0, Math.min(count - 1, i));
+}
+function onMove(ev: PointerEvent) {
+  hoverIdx.value = idxFromEvent(ev);
+}
+function onLeave() {
+  hoverIdx.value = null;
+}
+function onClick(ev: MouseEvent) {
+  const i = idxFromEvent(ev);
+  if (i == null) return;
+  hideTip();
+  hoverIdx.value = null;
+  emit("pick", i);
+}
 </script>
 
 <template>
-  <div ref="root" class="sc" :style="{ height: height + 'px' }">
-    <Chart :option="option" :height="height" :empty="empty" :empty-text="emptyText" :callout="callout" axis-click @axisclick="(i: number) => emit('pick', i)" />
+  <div ref="root" class="sc" :style="{ height: height + 'px' }" @contextmenu.prevent>
+    <template v-if="!empty">
+      <svg
+        v-if="boxW > 0"
+        ref="svg"
+        class="sc-svg"
+        :width="geom.width"
+        :height="height"
+        role="img"
+        :aria-label="tx('ov.screen.title')"
+        @pointermove="onMove"
+        @pointerleave="onLeave"
+        @click="onClick"
+      >
+        <rect
+          v-for="b in shadeBands"
+          :key="b.key"
+          :x="b.x"
+          :y="geom.top"
+          :width="b.w"
+          :height="geom.bottom - geom.top"
+          :fill="colors.shade"
+        />
+        <g v-for="t in geom.ticks" :key="t.v">
+          <line :x1="geom.left" :x2="geom.right" :y1="t.y" :y2="t.y" :stroke="colors.grid" stroke-width="1" :stroke-dasharray="dash" />
+          <text :x="geom.left - 6" :y="t.y" text-anchor="end" dominant-baseline="middle" class="sc-tick">{{ t.label }}</text>
+        </g>
+        <line
+          v-if="!hourly && avg > 0"
+          :x1="geom.left"
+          :x2="geom.left + 6"
+          :y1="avgY"
+          :y2="avgY"
+          :stroke="colors.muted"
+          stroke-width="2"
+        />
+        <path v-if="paths.prev" :d="paths.prev" fill="none" :stroke="colors.prev" stroke-width="1.25" :stroke-dasharray="dash" stroke-linejoin="round" />
+        <path v-if="paths.appsArea" :d="paths.appsArea" :fill="colors.area1" />
+        <path v-if="paths.apps" :d="paths.apps" fill="none" :stroke="colors.c1" stroke-width="2" stroke-linejoin="round" />
+        <template v-if="hourly && hasWeb">
+          <path v-if="paths.webArea" :d="paths.webArea" :fill="colors.area2" />
+          <path v-if="paths.web" :d="paths.web" fill="none" :stroke="colors.web" stroke-width="1" stroke-linejoin="round" />
+        </template>
+        <circle v-if="activePoint" :cx="activePoint.x" :cy="activePoint.y" r="4" :fill="colors.c1" :stroke="colors.card" stroke-width="2" />
+        <text v-for="l in xLabels" :key="l.i" :x="l.x" :y="geom.bottom + 14" text-anchor="middle" class="sc-tick">{{ l.label }}</text>
+      </svg>
+      <ChartCallout
+        v-if="callout && calloutPos && calloutContent"
+        :x="calloutPos.x"
+        :top="calloutPos.top"
+        :bottom="calloutPos.bottom"
+        :width="calloutPos.width"
+        :content="calloutContent"
+      />
+    </template>
+    <div v-else class="sc-empty">
+      <Icon v-if="height >= 72" name="chart" :size="16" class="sc-empty-ic" />
+      <span>{{ emptyText ?? tx('common.noRecords') }}</span>
+    </div>
     <div v-if="showStrip && cellW > 0" class="strip" :style="{ left: LEFT + 'px', right: RIGHT + 'px', height: STRIP_H + 'px' }" @mouseleave="hideTip">
       <div
         v-for="r in stripRuns"
@@ -234,6 +381,36 @@ const option = computed(() => {
 .sc {
   position: relative;
   width: 100%;
+}
+.sc-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: visible;
+  user-select: none;
+}
+.sc-tick {
+  font-size: 10px;
+  line-height: 10px;
+  fill: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-sans, inherit);
+}
+.sc-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 8px;
+  font-size: var(--fs-base);
+  line-height: var(--lh-snug);
+  text-align: center;
+  color: var(--muted-foreground);
+}
+.sc-empty-ic {
+  color: var(--subtle-foreground);
 }
 .strip {
   position: absolute;

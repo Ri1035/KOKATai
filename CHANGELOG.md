@@ -2,6 +2,32 @@
 
 版本规则：`VERSION` 采用 `v主版本.次版本`（如 v1.0、v1.1），次版本逢 10 进 1（v1.9 之后为 v2.0），不出现三段式版本号。
 
+## v1.7 — 2026-12-24
+
+概览屏幕时间图改用原生 SVG：简洁首屏不再下载和解析 ECharts 运行时，图表的折线、面积、对比虚线与交互保持；数据库、采集器、扩展协议与安装方式不变，不加入专注会话/番茄钟，不删除既有功能。
+
+### 新增与变更
+
+- `app/src/components/overview/ScreenChart.vue` 完全重写为原生 SVG：保留小时 24 点与日/周/月/自定义时间范围；应用面积与折线、网站面积/折线、上一周期虚线、周末底纹、日均刻度、稀疏时间轴标签、空值断线、空记录占位、悬浮竖线与 `ChartCallout` 提示卡、选中圆点、小时代表应用图标条均保留；点击图表仍按小时打开 `HourPopover` 或按天跳转；移除图表的 ECharts 动画与 `Chart.vue` 依赖，补充 `role="img"` 与 `aria-label`。
+- `app/src/pages/Overview.vue` 的概览依赖路径不再包含 `Chart.vue`；简洁视图 0 个 canvas，完整模式的 `MonthBars` 月度柱图、设置页与图表库仍按需使用 ECharts，切换完整模式后才加载 `Chart` 与 `echarts-extras` 分块。
+- 版本更新为 `VERSION` `v1.7`、`Cargo.toml` workspace `1.7.0`、`app/package.json` 与 `app/package-lock.json` `1.7.0`、`app/src-tauri/tauri.conf.json` `1.7.0`、扩展清单 `1.7`。
+- 文档：新增 `docs/plan-v1.7.md` 与 `docs/screenshot-v1.7.png`（1440×900 简洁概览）；README、本日志、`docs/DEVLOG.md` 与设计记录同步；`scripts/package.ps1` 收录 v1.7 计划文档。
+
+### 验证摘要
+
+- `npm run build`（`vue-tsc --noEmit && vite build`）：通过，1164 modules，1.47s。
+- `cargo test --workspace`：408 tai-core + 1 C# 兼容测试，共 409 passed，0 failed，7 ignored；`node --test extension/tests/service-worker.test.mjs`：3 passed，0 failed。
+- CDP 实机验证（真实数据，1440×900）：简洁模式 4 张卡、0 个 canvas、11 个 JS 文件共 664,962 字节（v1.6 基线 1,170,343 字节，减少 43.2%），不加载 `Chart-*`/`echarts-extras`；悬浮出现 `ChartCallout` 提示，点击打开小时弹层；完整模式 8 张卡、1 个 canvas、18 个 JS 文件共 1,398,884 字节，才加载 `Chart` 与扩展块；切回简洁恢复 4 张卡、0 个 canvas；7 天与 30 天范围悬浮提示正常；无运行时异常与控制台错误。
+- 运行时日志确认 `KOKATai 1.7.0 starting`、既有 4.7 MB SQLite 无新增表/列、tracker 启动、WebSocket 仅监听 `127.0.0.1:8908`、扩展 `ego` 重连；`PRAGMA integrity_check=ok`，表计数 AppModels 234 / DailyLogModels 2218 / HoursLogModels 5410 / WebSiteModels 352 / WebUrlModels 2647 / WebBrowseLogModels 3907。
+- 截图 `docs/screenshot-v1.7.png`（1440×900，104,682 B，SHA-256 `cd59cfb29087d0fdbf2a5ed676243b134729dd06aba33a53d48bc10557637d68`）已人工核对，图标、中文与图表正常。
+- 安装与发布验证见 `docs/DEVLOG.md`；产物 SHA-256 以 Release 发布页与 `.sha256` 校验文件为准。
+
+### 已知限制
+
+- 原生 SVG 支持鼠标/触控悬浮与点击，不提供键盘逐点导航；小时图表在窄窗口下仍沿用既有规则收起应用图标条。
+- 完整模式的月度柱图、设置页雷达图与图表库仍使用 ECharts（按需加载，不进入简洁概览首屏）。
+- 性能数据来自本机 WebView2 CDP 采样，不覆盖所有硬件或冷启动；应用未做代码签名，扩展仍需手动加载（Chrome / Edge / Brave）。
+
 ## v1.6 — 2026-12-24
 
 标准 Windows 一键安装包与扩展分发：NSIS 安装程序、安装/卸载钩子、内置 Chromium 扩展与安装说明、设置页直达入口；保持采集、数据库结构、统计功能与 v1.5 概览/性能实现不变，不加入专注会话/番茄钟。

@@ -2,6 +2,48 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v1.7 — 2026-12-24
+
+### 目标
+
+- 延续 v1.5 的首屏优化：把简洁概览唯一依赖的 ECharts 屏幕时间图换成原生 SVG，使简洁首屏不再下载和解析 `Chart` 运行时分块（约 510 KB）。
+- 保持 UI 与功能：折线/面积、网站序列、上一周期虚线、周末底纹、日均刻度、稀疏时间标签、空值断线、悬浮提示、小时图标条、点击看小时/按天跳转都要保留；不加入专注会话/番茄钟，不删除现有功能，不改数据库结构、采集器、WebSocket 协议与 v1.6 安装器。
+
+### 实现
+
+- `app/src/components/overview/ScreenChart.vue`：移除 `Chart.vue`/ECharts 依赖，使用原生 SVG。使用 `useSize` 计算绘图区（LEFT=32、RIGHT=6、STRIP_H=18，小时图固定 0–3600s/1800s 刻度，日范围用 `durAxis(peak)` 自动刻度）；`geom` 负责坐标、日均刻度、`ticks` 与 `paths`。面积/折线按空值分段；小时图固定 24 小时，应用为面积+折线，网站仅在有时长时绘制面积/折线，上一周期仅在非全零时绘制虚线；日范围保留周末底纹（`runs(props.shade)`）与稀疏日期标签；保留 `ChartCallout` 真实 HTML 提示卡和竖线、活动圆点、小时图标条（应用图标 + 悬浮/点击）；点击空白/按天触发 `emit("pick", idx)`，点击图标按小时触发 `HourPopover` 或日跳转；保留空状态 `<Icon name="chart">`、`emptyText` 与 `aria-label`，无 ECharts 动画。
+- `app/src/pages/Overview.vue` 不改布局和视图切换；`ScreenChart` 保持静态导入（在 `ScreenChart.vue` 内不再 import `Chart.vue`），因此简洁模式不加载 `Chart`/`echarts-extras`。`MonthBars`、Settings 雷达图与 Gallery 仍按需使用 ECharts。
+- 版本：`VERSION` `v1.7`、`Cargo.toml` 1.7.0、`app/package.json` 1.7.0、`app/package-lock.json` 1.7.0、`app/src-tauri/tauri.conf.json` 1.7.0、`extension/chrome/manifest.json` 1.7。
+- 文档与打包：新增 `docs/plan-v1.7.md`、`docs/screenshot-v1.7.png`；README、CHANGELOG、本日志与设计记录同步；`scripts/package.ps1` 的文档清单加入 `docs/plan-v1.7.md`。
+
+### 构建与测试
+
+- 环境：Windows 11 家庭中文版 26H2 Build 26300.9711（x86_64），WebView2 159.0.4402.78，rustc/cargo 1.100.1，Node 24.13.0；测试时真实数据目录 `%LOCALAPPDATA%\KOKATai`。
+- `npm run build`（`vue-tsc --noEmit && vite build`）：通过，1164 modules，1.47s；产物中 `index-C2ozIn7S.js` 510.96 kB、`Overview-OoQD-fOG.js` 115.78 kB、`Chart-hecZEraW.js` 509.72 kB、`echarts-extras-D2IALkyi.js` 185.39 kB。
+- `cargo test --workspace`：408 tai-core + 1 C# 兼容测试，409 passed，0 failed，7 ignored（日志 `%TEMP%\kokatai-v17-cargo-tests.log`）。
+- `node --test extension/tests/service-worker.test.mjs`：3 passed，0 failed（日志 `%TEMP%\kokatai-v17-node-tests.log`）。
+- 发布构建：`scripts\package.ps1` 调用 `npm ci`（60 packages）→ `npm run build`（1164 modules，1.47s）→ Tauri release（3m12s）→ NSIS；`target\release\kokatai.exe` 17,014,272 B，打包后 SHA-256 `bd5e27d7776150f37a8971aafa08a347fdd5a3cc5d7d52af6f31be1362d86528`（Tauri 在生成 NSIS 时写入了 bundle 元数据，便携包内 exe 同为此值）；`dist\KOKATai-v1.7-windows-x64-setup.exe` 5,555,620 B，SHA-256 `a38f0541f009e5160e1f49860f5ad6bb100084de8390ebfee1edc07d5720344c`。
+
+### 运行时与界面验证
+
+- 开发态 v1.7：关闭已安装的 v1.6，运行 `target\release\kokatai.exe`（PID 50252），日志 `KOKATai 1.7.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`；既有 4.7 MB 数据库无新表/列；`tracker started`；WebSocket 仅监听 `127.0.0.1:8908`；浏览器扩展 `ego` 重连并收到状态同步；`PRAGMA integrity_check=ok`。
+- 首屏与 UI（CDP，`%TEMP%\kokatai-v17-verify.mjs`，1440×900，简单→完整→简单）：v1.6 基线来自同一套脚本（`dialog` 设置页）测得的简洁初始 JS 1,170,343 B / 11 个 JS；v1.7 实测简洁 4 张卡、0 个 canvas、11 个 JS 共 664,962 B（−43.2%），CSS 91,250 B，DOM 447，未加载 `Chart-*` 或 `echarts-extras`；悬浮 `.sc-svg` 得到 `ChartCallout`（示例 `00:00–01:00 46m … MuMu安卓设备 32m …`），点击打开小时弹层；完整模式 8 张卡、1 个 canvas、18 个 JS 共 1,398,884 B，按需加载 `Chart`/`echarts-extras`/`MonthBars`/`HeatCard`/`AppBump`/`TreemapChart`/`AppLanes`；切回简洁后恢复 4 张卡、0 个 canvas；全程 `errors=[]`、`consoleErrors=[]`，输出 `v1.7 UI verification OK`。
+- 周期与日范围（`%TEMP%\kokatai-v17-periods.mjs`）：7 天（1 个 rect、3 条 path、日期标签与悬浮提示 `12月19日 周六 5h 5m …`）、30 天（4 个 rect、3 条 path、日期轴标签、悬浮提示 `12月2日 周三 8h 54m …`）和今天（0 个 rect、5 条 path）均正常，无运行时异常。
+- 截图：`docs\screenshot-v1.7.png`（1440×900，104,682 B，SHA-256 `cd59cfb29087d0fdbf2a5ed676243b134729dd06aba33a53d48bc10557637d68`）；人工查看确认简洁概览 4 张卡、原生 SVG 图表、应用排行、洞察与分类显示正常。
+- 最终运行时仍为真实数据：`Get-NetTCPConnection` 显示 `127.0.0.1:8908` 属主为 kokatai；开发态进程工作集约 44.3 MB（含 CDP 交互后的值），安装态重启约 38.8 MB；数据表计数 AppModels 234 / DailyLogModels 2218 / HoursLogModels 5410 / WebSiteModels 352 / WebUrlModels 2647 / WebBrowseLogModels 3907。
+
+### 安装与发布验证
+
+- 静默安装 `dist\KOKATai-v1.7-windows-x64-setup.exe /S`：退出码 0；安装版 `%LOCALAPPDATA%\Programs\KOKATai\kokatai.exe` 17,014,272 B、FileVersion/ProductVersion 1.7.0、SHA-256 `5ab8497ebd1f7d72d740d48c44cfc36c5ce7782c4ce43edbacc83176235ca090`；扩展清单 1.7，`扩展安装说明.md` 存在；安装包大小 5,555,620 B。
+- 启动安装版（PID 55660，工作集约 38.8 MB）：日志 `KOKATai 1.7.0 starting`、既有数据库 4.7 MB 无 schema 变化、`tracker started`、WebSocket `127.0.0.1:8908`、扩展 `ego` 重连；自启项最终指向 `"C:\Users\KOKA\AppData\Local\Programs\KOKATai\kokatai.exe" --selfStart`；随后 `--quit` 正常退出，无残留进程。
+- 发布：tag `v1.7`，GitHub Release https://github.com/Ri1035/KOKATai/releases/tag/v1.7；发布资产为 setup、便携 zip、扩展 zip 与各自 `.sha256`。便携 zip 与扩展 zip 的最终 SHA-256 以发布页与 `.sha256` 文件为准（文档包含在便携 zip 内，因此不在文档中固化其哈希）。
+
+### 已知限制
+
+- 原生 SVG 不提供键盘逐点导航；触控/鼠标悬浮与点击可用；小时图表在窄窗口下仍沿用既有规则收起图标条。
+- 完整模式的月度柱图、设置页雷达图、图表库仍依赖 ECharts，只在相应视图/页面按需加载。
+- 性能数据来自本机 WebView2 CDP 采样，不覆盖所有硬件、冷启动与长时间运行；应用未做代码签名，扩展仍需在 Chrome / Edge / Brave 手动加载。
+
 ## v1.6 — 2026-12-24
 
 ### 目标

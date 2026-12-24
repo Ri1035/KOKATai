@@ -707,6 +707,7 @@ pub fn run() {
             commands::write_text_file,
             commands::open_path,
             commands::reveal_in_folder,
+            commands::open_file,
             commands::open_url,
             commands::show_main,
             commands::quit,

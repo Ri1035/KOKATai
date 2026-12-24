@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-orange" alt="Rust and Tauri 2">
 </p>
 
-![KOKATai 主界面](docs/screenshot-v1.5.png)
+![KOKATai 主界面](docs/screenshot-v1.6.png)
 
 ## 它是什么
 
@@ -34,41 +34,36 @@ KOKATai 是一个不依赖账号、默认不上传数据的桌面时间统计工
 | 概览 | 默认“简洁”视图只展示屏幕时间、洞察、应用排行与分类 4 张核心卡片；点击上方“完整”可恢复全部 8 张卡片（含时段热力、网站树图、近 8 周走势与近 12 月对比），所有交互与数据保留 |
 | 明细 | 应用与网站历史、单个应用或网站详情、按窗口标题查看 |
 | 分类 | 应用/网站分类、归类规则、分类导入导出 |
-| 设置 | 采集与自启、语言、外观、忽略名单、提醒、备份与恢复、旧版导入、任务栏计时/桌面统计 |
-| 浏览器扩展 | Chrome / Edge Manifest V3；断线时最多缓存 500 条待补发记录，重连后按顺序发送 |
+| 设置 | 采集与自启、语言、外观、忽略名单、提醒、备份与恢复、旧版导入、任务栏计时/桌面统计、扩展安装说明与目录入口 |
+| 浏览器扩展 | 随程序附带 Chromium Manifest V3 扩展（Chrome / Edge / Brave）；设置页可查看安装说明、打开扩展目录或下载独立扩展包；断线时最多缓存 500 条待补发记录，重连后按顺序发送 |
 | 数据迁移 | 支持从旧版 Tai（1.x）或 KOKATai 历史版本导入，导入前自动备份 |
 
-> v1.4 起概览默认简洁；简洁模式下不挂载被收起的图表组件，切到完整模式时按需加载。设计取舍见 [docs/overview-plan-v1.3.md](docs/overview-plan-v1.3.md)，实施与验收见 [docs/plan-v1.4.md](docs/plan-v1.4.md)。v1.5 进一步拆分 ECharts 模块：简单模式首屏加载的 JS 从约 1,408 KiB 降到约 1,143 KiB（约 -19%），完整模式专属图表与 ECharts 扩展模块只在切换后加载；测量口径与结果见 [docs/plan-v1.5.md](docs/plan-v1.5.md)。
+> v1.4 起概览默认简洁；简洁模式下不挂载被收起的图表组件，切到完整模式时按需加载。设计取舍见 [docs/overview-plan-v1.3.md](docs/overview-plan-v1.3.md)，实施与验收见 [docs/plan-v1.4.md](docs/plan-v1.4.md)。v1.5 进一步拆分 ECharts 模块：简单模式首屏加载的 JS 从约 1,408 KiB 降到约 1,143 KiB（约 -19%），完整模式专属图表与 ECharts 扩展模块只在切换后加载；测量口径与结果见 [docs/plan-v1.5.md](docs/plan-v1.5.md)。v1.6 提供标准 Windows 安装包、内置扩展与安装说明，详见 [docs/plan-v1.6.md](docs/plan-v1.6.md)。
 
 ## 快速开始
 
-### 安装版（推荐）
+### 一键安装（推荐）
 
-解压发布压缩包后，在解压目录打开 PowerShell：
+从 [Releases](https://github.com/Ri1035/KOKATai/releases/latest) 下载 `KOKATai-v1.6-windows-x64-setup.exe` 并双击运行：
+
+1. 安装程序按当前用户安装到 `%LOCALAPPDATA%\Programs\KOKATai`，不需要管理员权限；开始菜单会出现 KOKATai。
+2. 升级时会先让正在运行的 KOKATai 优雅退出，再替换程序文件；历史数据位于 `%LOCALAPPDATA%\KOKATai`，不会被覆盖。
+3. 安装程序附带 `extension\chrome`、`扩展安装说明.md` 和本说明。启动后进入 `设置 → 网站统计`，点击“扩展安装说明”或“打开扩展目录”，按步骤在 Chrome / Edge / Brave 中加载扩展。
+4. 新安装默认注册当前用户的开机启动（可在设置中关闭）；已有配置保持不变。
+
+需要 Windows 10/11 x64 与 WebView2 Runtime（Windows 11 和较新的 Edge 通常已自带；缺失时安装程序使用官方引导程序联网安装）。
+
+### 手动安装（ZIP / 便携）
+
+如果不方便运行安装程序，可下载 `KOKATai-v1.6-windows-x64.zip` 解压，直接运行 `kokatai.exe`；或使用压缩包中的脚本注册到 `%LOCALAPPDATA%\Programs\KOKATai`：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-脚本会请求正在运行的 KOKATai 优雅退出，将程序和文档复制到 `%LOCALAPPDATA%\Programs\KOKATai`，注册当前用户启动项并启动程序。历史数据位于 `%LOCALAPPDATA%\KOKATai`，升级不会覆盖。
+脚本会请求正在运行的 KOKATai 优雅退出，将程序、扩展和说明复制到 `%LOCALAPPDATA%\Programs\KOKATai`，注册当前用户启动项并启动程序。可选参数 `-InstallDir`、`-NoStartup`、`-NoStart` 仍可使用。历史数据继续位于 `%LOCALAPPDATA%\KOKATai`。
 
-可选参数：
-
-```powershell
-# 自定义安装目录
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -InstallDir "D:\Apps\KOKATai"
-
-# 不注册开机自启 / 安装后不启动
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -NoStartup -NoStart
-```
-
-需要 Windows 10/11 x64 与 WebView2 Runtime（Windows 11 和较新的 Edge 通常已自带）。
-
-### 便携运行
-
-1. 运行 `kokatai.exe`。
-2. 打开 `chrome://extensions` 或 `edge://extensions`，开启开发者模式，选择“加载已解压的扩展程序”，指向 `extension/chrome`。
-3. 从旧版本升级扩展时，在扩展卡片上点击“重新加载”。
+也可以只下载 `KOKATai-extension-v1.6.zip`，解压后在浏览器的扩展管理页开启开发者模式，选择“加载已解压的扩展程序”，指向解压后的 `chrome` 文件夹。单独下载扩展时，程序仍需安装或运行在本机，并开启网站统计。
 
 ### 优雅退出与升级
 
@@ -91,6 +86,7 @@ kokatai.exe --quit
 
 ### 从旧版迁移
 
+- **KOKATai v1.5 → v1.6**：运行新版安装程序即可，程序目录、自启项和历史数据都会沿用；安装后扩展版本为 1.6，在浏览器扩展管理页点击“重新加载”。本版新增扩展说明/目录入口，不改数据库结构或通信协议。
 - **KOKATai v1.4 → v1.5**：覆盖安装并启动，沿用同一数据目录；扩展版本同步到 1.5，在扩展页面重新加载即可。本版只改概览资源加载与打包，不改数据库结构或通信协议。
 - **KOKATai v1.3 → v1.4**：覆盖安装并启动，沿用同一数据目录；扩展版本同步到 1.4，重新加载即可。概览默认进入简洁视图，选择会记在本机。
 - **KOKATai v1.2 → v1.3**：覆盖安装并启动，沿用同一数据目录；重新加载浏览器扩展以应用新图标和修复。
@@ -101,7 +97,7 @@ kokatai.exe --quit
 
 ### 卸载
 
-在托盘菜单退出 KOKATai，删除 `%LOCALAPPDATA%\Programs\KOKATai`，并在 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 中删除 `KOKATai` 值。历史数据目录是否删除由你决定。
+在 Windows“设置 → 应用”中选择 KOKATai 卸载，或运行安装目录中的 `uninstall.exe`。卸载程序默认只删除程序目录、开始菜单快捷方式和启动项，保留 `%LOCALAPPDATA%\KOKATai` 中的历史数据；勾选“删除应用数据”时才会一并删除这些数据。浏览器中的扩展需要自行在扩展管理页移除。手动安装（ZIP）时可删除 `%LOCALAPPDATA%\Programs\KOKATai`，并删除 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `KOKATai` 值。
 
 ## 开发
 
@@ -121,11 +117,14 @@ node --test extension\tests\service-worker.test.mjs
 # 独立 Release 构建（custom-protocol 会把前端资源嵌入 exe）
 cargo build --release -p kokatai-app --features custom-protocol
 
-# 打包 zip + SHA256
+# 构建前端、NSIS 安装包、便携 ZIP、独立扩展 ZIP 并生成 SHA256
 powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1
+
+# 只重新打包已有构建产物（例如修改了文档/脚本）
+powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1 -SkipBuild
 ```
 
-产物位于 `target\release\kokatai.exe` 或 `dist\KOKATai-v1.5-windows-x64.zip`。
+`package.ps1` 会调用 `npm run tauri -- build --bundles nsis`，首次使用需要联网下载 NSIS 工具链（Tauri 会缓存到 `%LOCALAPPDATA%\tauri`）。产物位于 `dist\`：`KOKATai-v1.6-windows-x64-setup.exe`（安装包）、`KOKATai-v1.6-windows-x64.zip`（便携/手动安装包）、`KOKATai-extension-v1.6.zip`（独立扩展包）及各自 `.sha256`。
 
 ### 目录结构
 
@@ -133,14 +132,16 @@ powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1
 app/                    Vue 3 + Tauri 2 桌面端
   src/                  前端页面与组件
   src-tauri/            Tauri 壳、命令、托盘与资源
+    nsis/               锁定的 NSIS 安装模板与安装钩子
 crates/tai-core/        采集、SQLite 数据层、分类与 WebSocket 服务
-extension/chrome/       Chrome / Edge 扩展
+extension/chrome/       Chrome / Edge / Brave 扩展
+扩展安装说明.md          随安装包分发的扩展加载与排查说明
 scripts/                打包与安装脚本
 docs/                   开发日志、截图与方案文档
 reference/              上游源码（不参与发布包）
 ```
 
-版本使用 `v主版本.次版本`（例如 `v1.5`），内部构建号使用 `1.5.0`；每次发布同步更新 `VERSION`、Cargo、npm、Tauri 与扩展清单。变更记录见 [CHANGELOG.md](CHANGELOG.md)，开发记录见 [docs/DEVLOG.md](docs/DEVLOG.md)。
+版本使用 `v主版本.次版本`（例如 `v1.6`），内部构建号使用 `1.6.0`；每次发布同步更新 `VERSION`、Cargo、npm、Tauri 与扩展清单。变更记录见 [CHANGELOG.md](CHANGELOG.md)，开发记录见 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
 ## 文档
 
@@ -152,12 +153,14 @@ reference/              上游源码（不参与发布包）
 | [docs/overview-plan-v1.3.md](docs/overview-plan-v1.3.md) | 概览页简化方案（v1.4 已落地简洁/完整切换的最小实现） |
 | [docs/plan-v1.4.md](docs/plan-v1.4.md) | v1.4 概览简洁视图的迭代计划、取舍与验证方式 |
 | [docs/plan-v1.5.md](docs/plan-v1.5.md) | v1.5 首屏资源优化、测量基线、实现与验收记录 |
+| [docs/plan-v1.6.md](docs/plan-v1.6.md) | v1.6 一键安装包、内置扩展与设置入口计划及验收 |
+| [扩展安装说明.md](扩展安装说明.md) | 浏览器扩展安装、更新、多浏览器、排查与卸载步骤 |
 | [KOKATai-重写方案.md](KOKATai-重写方案.md) | 重写范围、架构与验收记录 |
 
 ## 已知限制
 
-- 发布包为未签名的便携目录 + PowerShell 安装脚本，首次运行可能触发 Windows SmartScreen 提示。
-- 网站统计依赖手动加载的扩展；KOKATai 未运行时，扩展只会缓存待补发记录，不会直接入库。
+- 安装包与程序未做代码签名，首次运行可能触发 Windows SmartScreen 提示。
+- 浏览器扩展需要按说明在 Chrome / Edge / Brave 中手动加载（尚未上架扩展商店）；KOKATai 未运行时，扩展只会缓存待补发记录，不会直接入库。
 - 旧版数据中可能存在旧安装目录的网站图标绝对路径，迁移后部分图标可能缺失，不影响时长统计。
 - 统计规则、闲置判定与历史数据口径沿用 Tai 核心；旧版 Tai 留下的历史总量差异保留在旧库中。
 - 简洁/完整视图选择保存在本机 WebView 存储中，不写入 SQLite，也不会随数据备份或导入迁移。

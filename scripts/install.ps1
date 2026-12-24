@@ -38,6 +38,7 @@ if (-not $Source) {
 }
 $Source = (Resolve-Path -LiteralPath $Source).Path
 $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
+$guideName = (-join ([char[]](0x6269, 0x5C55, 0x5B89, 0x88C5, 0x8BF4, 0x660E))) + '.md'
 
 $sourceExe = Join-Path $Source 'kokatai.exe'
 if (-not (Test-Path -LiteralPath $sourceExe)) {
@@ -50,7 +51,7 @@ Stop-Kokatai
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 
 if ($Source.TrimEnd('\') -ne $InstallDir.TrimEnd('\')) {
-    foreach ($name in @('kokatai.exe', 'README.md', 'CHANGELOG.md', 'LICENSE', 'VERSION', 'install.ps1')) {
+    foreach ($name in @('kokatai.exe', 'README.md', 'CHANGELOG.md', 'LICENSE', 'VERSION', 'install.ps1', $guideName)) {
         $item = Join-Path $Source $name
         if (Test-Path -LiteralPath $item) {
             Copy-Item -LiteralPath $item -Destination $InstallDir -Force
@@ -106,4 +107,5 @@ if (-not $NoStart) {
 
 Write-Output "Install dir: $InstallDir"
 Write-Output "Data dir: $dataRoot"
-Write-Output 'Load extension\chrome as an unpacked extension in Chrome/Edge to collect website time.'
+Write-Output "Extension guide: $(Join-Path $InstallDir $guideName)"
+Write-Output 'Load extension\chrome as an unpacked extension in Chrome/Edge/Brave to collect website time.'

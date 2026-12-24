@@ -112,6 +112,10 @@ export interface AppInfo {
   webError: "inUse" | "reserved" | "other" | null;
   /** Test instance (TAI_ROOT): never starts the extension server. */
   sandbox: boolean;
+  /** Bundled Chromium extension folder next to the executable, when present. */
+  extensionDir: string | null;
+  /** Bundled extension setup guide next to the executable, when present. */
+  extensionGuide: string | null;
 }
 /** What 清空已忽略应用的记录 removes: apps with time + their seconds, sites with time + seconds (#383). */
 export interface IgnoredData { apps: number; appSeconds: number; sites: number; siteSeconds: number; urlRules: boolean }
@@ -845,6 +849,7 @@ export const api = {
   /** `dryRun`: only count what the file would add. */
   importCategories: (path: string, dryRun: boolean) => call<CategoryImport>("import_categories", { path, dryRun }),
   openPath: (path: string) => call<void>("open_path", { path }),
+  openFile: (path: string) => call<void>("open_file", { path }),
   revealInFolder: (path: string) => call<void>("reveal_in_folder", { path }),
   openUrl: (url: string) => call<void>("open_url", { url }),
   quit: () => call<void>("quit"),

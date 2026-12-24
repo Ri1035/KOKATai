@@ -2,6 +2,65 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v1.6 — 2026-12-24
+
+### 目标
+
+- 把 ZIP + `install.ps1` 的手动安装升级为标准 Windows 一键安装程序（NSIS），程序安装到当前用户目录 `%LOCALAPPDATA%\Programs\KOKATai`，历史数据继续留在 `%LOCALAPPDATA%\KOKATai`。
+- 安装包内置 Chromium 扩展与中文安装说明，在设置页提供查看说明、打开扩展目录、下载独立扩展包三个入口；不引入 Firefox，不删除已有统计功能，不加入专注会话/番茄钟。
+- 保持数据库结构、采集器、WebSocket 协议与 v1.5 首屏性能实现不变，完成全新安装、升级安装、卸载保留数据、卸载清理、静默重装验证并通过 GitHub Release 分发。
+
+### 实现
+
+- Tauri 配置（`app/src-tauri/tauri.conf.json`）：`bundle.resources` 映射 `extension/chrome/` 与 `扩展安装说明.md`；`bundle.windows.nsis.template = "nsis/installer.nsi"`、`installerHooks = "nsis/hooks.nsh"`；`bundle.targets` 保持 `nsis`，`installMode` 为 `currentUser`。
+- 安装模板（`app/src-tauri/nsis/installer.nsi`，取自 Tauri CLI 2.13.1 对应模板）：默认安装目录改为 `$LOCALAPPDATA\Programs\${PRODUCTNAME}`，相对原模板只修改该行；开始菜单、快捷方式、卸载项与升级逻辑沿用官方模板。
+- 安装钩子（`app/src-tauri/nsis/hooks.nsh`）：
+  - `NSIS_HOOK_PREINSTALL` / `NSIS_HOOK_PREUNINSTALL`：若 `$INSTDIR\kokatai.exe` 存在则执行 `kokatai.exe --quit`，等待 900 ms，让运行中的实例落盘退出。
+  - `NSIS_HOOK_POSTINSTALL`：仅当 `%LOCALAPPDATA%\KOKATai\Data\AppConfig.json` 不存在时创建 `{"General":{"IsStartatboot":true}}`，并写入 HKCU Run `${PRODUCTNAME}` = `"$INSTDIR\kokatai.exe" --selfStart`；已有配置不覆盖。
+  - `NSIS_HOOK_POSTUNINSTALL`：清理旧版 ZIP/`install.ps1` 复制到程序目录的 `README.md`、`CHANGELOG.md`、`LICENSE`、`VERSION`、`install.ps1` 与 `docs/`（这些文件不在 NSIS 清单中）；仅在 `$DeleteAppDataCheckboxState = 1` 且非升级模式时删除真实数据目录 `%LOCALAPPDATA%\KOKATai`。
+- 后端（`app/src-tauri/src/commands.rs`）：新增 `fn extension_assets() -> (Option<String>, Option<String>)`，从 `std::env::current_exe().parent()` 查找 `extension\chrome` 与 `扩展安装说明.md`；`AppInfo` 增加 `extension_dir`、`extension_guide` 并在 `app_info()` 中填充；新增 `open_file(path)` 命令，最终实现为 `Command::new("notepad.exe").arg(&path)`（此前使用 `rundll32 url.dll,FileProtocolHandler`，实测本机 `.md` UserChoice 为 `Applications\Obsidian.exe`，会打开 Obsidian，改为 Notepad 保证阅读体验）；`lib.rs` 的 `generate_handler!` 注册 `commands::open_file`。
+- 前端：`app/src/lib/api.ts` 增加 `AppInfo.extensionDir/extensionGuide` 与 `openFile(path)`；`app/src/pages/Settings.vue` 删除 `EXT_FIREFOX`，`EXT_CHROME` 指向本仓库 Releases；新增 `openExtensionDir()`（`api.openPath(info.extensionDir)`）与 `openExtensionGuide()`（`api.openFile(info.extensionGuide)`）；网站统计区增加栈式 `SettingRow`「扩展安装说明」，带「查看说明」「打开扩展目录」「下载扩展包」三个按钮，文案中英文均改为 Chromium 浏览器（Chrome / Edge / Brave），新增 `set.ext.*` 文案。
+- 打包脚本（`scripts/package.ps1`）：校验 `VERSION`、扩展清单、`package.json`、`tauri.conf.json` 与 Cargo workspace 版本；调用 `npm ci --no-audit --no-fund` 与 `npm run tauri -- build --bundles nsis`；组装便携目录与三个产物并生成 `.sha256`；中文文件名通过 `[char[]]` 码点拼接，避免 Windows PowerShell 5.1 读取 ASCII 脚本时中文常量乱码。`scripts/install.ps1` 增加扩展说明复制。
+- 版本与文档：`VERSION` `v1.6`；`Cargo.toml` `1.6.0`；`app/package.json`、`app/package-lock.json`、`tauri.conf.json` `1.6.0`；`extension/chrome/manifest.json` `1.6`；新增 `docs/plan-v1.6.md`、`扩展安装说明.md`、`docs/screenshot-v1.6.png`；README/CHANGELOG/设计记录同步。未改动 `crates/tai-core` 采集、数据库与协议代码。
+
+### 构建与测试
+
+- 环境：Windows 11 家庭中文版 26H2 Build 26300.9711（x86_64），WebView2 159.0.4402.78，rustc/cargo 1.100.1，Node 24.13.0；NSIS 由 Tauri CLI 2.13.1 缓存提供。
+- `npm run build`：`vue-tsc --noEmit && vite build` 通过，1164 modules，1.55s。
+- `cargo check -p kokatai-app`：通过。
+- `cargo test --workspace`：408 tai-core + 1 C# 兼容测试，共 409 passed，0 failed，7 ignored（日志 `%TEMP%\kokatai-v16-tests.log`）。
+- `node --test extension/tests/service-worker.test.mjs`：3 passed，0 failed（日志 `%TEMP%\kokatai-v16-node-tests.log`）。
+- `npm run tauri -- build --bundles nsis`：release 构建 2m 33s；`target\release\kokatai.exe` 17,012,224 B，SHA-256 `869856d0fdaade3c9c205b03a7af68398797bce5f28b6b50c5244e3237fa1927`（与便携包内 exe 相同）；NSIS setup 5,553,965 B。
+- 最终产物 SHA-256：
+  - `dist\KOKATai-v1.6-windows-x64-setup.exe`：`c49e2e8cabacc5403b54878ea1beeb99794e94a1681c7e896a69e26de973592d`（5,553,965 B）。
+  - `dist\KOKATai-v1.6-windows-x64.zip` 与 `dist\KOKATai-extension-v1.6.zip`：最终 SHA-256 以 Release 发布页与 `.sha256` 校验文件为准。便携 zip 包含文档，发布前更新 README/CHANGELOG/DEVLOG/计划会增加其字节数并改变哈希，因此文档内不写入最终 zip 哈希。
+  - 三份 `.sha256` 与上述值一致。
+
+### 运行时与界面验证
+
+- 安装后的 `%LOCALAPPDATA%\Programs\KOKATai\kokatai.exe` 17,012,224 B，FileVersion/ProductVersion 1.6.0，安装后 SHA-256 `59465a5e636ebbac8e43df7a91f62f32bd58d39578d90212cd4e1ed12f2bbd24`（与便携包内 exe 存在打包流程产生的字节差异，功能与版号一致）。
+- 真实数据启动日志：`KOKATai 1.6.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`；数据库既有 4.7 MB，`new tables: none; new columns: none`；`tracker started`；`websocket server listening on 127.0.0.1:8908`；浏览器扩展 `ego` 重连。`Get-NetTCPConnection` 显示 8908 仅绑定 `127.0.0.1`。
+- CDP 脚本 `%TEMP%\kokatai-v16-verify.mjs`（Node 24 + 全局 WebSocket，1440×900）：`info.version=1.6.0`；`extensionDir` 与 `extensionGuide` 存在；扩展清单 1.6；设置页文本包含 `Chrome / Edge / Brave`、不含 `Firefox`；三个扩展按钮存在；`webServerRunning=true`；控制台/运行时异常为空；退出输出 `v1.6 UI verification OK`。
+- 通过 CDP 点击「查看说明」：系统启动 Notepad 并打开 `扩展安装说明.md`（窗口标题 `扩展安装说明.md - Notepad`）。随后关闭测试 Notepad。
+- 截图：`docs/screenshot-v1.6.png`（1440×900，139,084 B，SHA-256 `632a7408d6bc5d634bdaab933b6397cfa086582ee02a945c18f02d6401cc67ab`）；人工查看设置页、扩展说明行和按钮、图标与中文渲染正常。
+
+### 安装、卸载与脚本验证
+
+- **全新安装**（临时把真实 `%LOCALAPPDATA%\KOKATai` 移到 `%LOCALAPPDATA%\KOKATai.pre-v16-fresh`，移除旧程序目录与启动项后静默执行 setup `/S`）：退出码 0；程序目录、扩展清单 1.6、`扩展安装说明.md` 均存在；创建 `AppConfig.json` 内容精确为 `{"General":{"IsStartatboot":true}}`；HKCU Run 写入 `"C:\Users\KOKA\AppData\Local\Programs\KOKATai\kokatai.exe" --selfStart`；启动应用创建 147,456 B 新数据库，日志显示 schema 建表、`tracker started`、`autostart: setting true, system entry consistent`。测试后删除这份新数据库并恢复原数据目录。
+- **升级/重复安装**：恢复真实数据后静默安装最终 setup，退出码 0；`AppConfig.json` SHA-256 保持 `9b905577641d404a547548e25d79a908235f228a35d4ec22fcca62ea4e9c20ae`，数据库 4,939,776 B 保持不变；启动日志显示既有数据库无 schema 变更。
+- **运行中卸载**：在应用运行时执行 `uninstall.exe /S`，退出码 0；卸载钩子先调用 `--quit`，进程退出；程序目录（含旧版 ZIP 遗留的 README/CHANGELOG/docs）完全移除，HKCU Run `KOKATai` 值删除，`%LOCALAPPDATA%\KOKATai` 与 `AppConfig.json` 保留且哈希不变。
+- **删除数据选项卸载**：临时移走真实数据目录，创建占位 `%LOCALAPPDATA%\KOKATai\Data\marker.txt` 并写入 Run 值，执行 `uninstall.exe /S /DELETEAPPDATA`；等待卸载器完成（NSIS 卸载器会复制自身到临时目录并异步执行，需等待后台卸载进程结束，约 10 秒后再检查）。结果：程序目录、占位数据目录与 HKCU Run `KOKATai` 值全部移除。随后恢复真实数据目录。
+- **卸载后重装并启动**：静默安装最终 setup 退出码 0；手动启动安装后的 exe（日志 `KOKATai 1.6.0 starting`、已有数据库 4.7 MB 无新表/列、`tracker started`、`websocket server listening on 127.0.0.1:8908`、`autostart: system entry missing or for another exe; writing it` 后启动项指向安装目录）；扩展 `ego` 重连；`PRAGMA integrity_check=ok`；表计数 AppModels 234、DailyLogModels 2217、HoursLogModels 5405、WebSiteModels 352、WebUrlModels 2647、WebBrowseLogModels 3907。最终运行进程为安装目录 exe，监听 127.0.0.1:8908。
+- **便携脚本**：解压最终便携 zip，在 Windows PowerShell 5.1 中运行 `install.ps1 -InstallDir <临时目录> -NoStart`：退出码 0；程序、扩展说明、扩展清单 1.6 复制成功，启动项临时指向目标目录；验证后删除临时目录并将启动项恢复为已安装程序。
+- 取消的自动启动项/临时目录均已清理；未修改旧版 Tai 目录或历史数据。
+
+### 已知限制
+
+- 安装包未签名，SmartScreen 可能提示；扩展仍需手动加载（Chrome / Edge / Brave）；Firefox 不在本轮范围。
+- WebView2 Runtime 缺失时由官方引导程序联网安装。
+- NSIS 模板固定为 Tauri 2.13.1 附带版本，升级 Tauri 时需要重新对比模板。
+- 安装后 exe 与便携 zip 内 exe 存在打包流程导致的哈希差异，发布校验以 setup/zip 的 SHA-256 文件为准。
+
 ## v1.5 — 2026-12-24
 
 ### 目标

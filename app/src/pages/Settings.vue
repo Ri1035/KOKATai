@@ -575,9 +575,14 @@ async function checkUpdate() {
     checking.value = false;
   }
 }
-/** Extension install pages (#294 #388): Chrome / Edge = the zip attached to the release, Firefox = the signed community add-on. */
+/** Extension downloads: the bundled package ships with KOKATai; the release page carries the standalone zip. */
 const EXT_CHROME = "https://github.com/Ri1035/KOKATai/releases/latest";
-const EXT_FIREFOX = "https://github.com/Ri1035/KOKATai/releases/latest";
+function openExtensionDir() {
+  if (info.value?.extensionDir) api.openPath(info.value.extensionDir).catch(fail);
+}
+function openExtensionGuide() {
+  if (info.value?.extensionGuide) api.openFile(info.value.extensionGuide).catch(fail);
+}
 
 // ------------------------------------------------------------------ 清空已忽略应用的记录 (#383)
 const clearingIgnored = ref(false);
@@ -818,8 +823,7 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
           <SettingRow icon="globe" :label="t('set.web')" :keywords="t('set.web.kw')">
             <template #description>
               <T k="set.web.d">
-                <template #chrome><button type="button" class="lnk" @click="openUrl(EXT_CHROME)">Chrome / Edge</button></template>
-                <template #firefox><button type="button" class="lnk" :title="t('set.web.store')" @click="openUrl(EXT_FIREFOX)">Firefox</button></template>
+                <template #chrome><button type="button" class="lnk" @click="openUrl(EXT_CHROME)">Chrome / Edge / Brave</button></template>
               </T>
             </template>
             <template #control><Switch v-model="cfg.General.IsWebEnabled" size="sm" /></template>
@@ -842,6 +846,14 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
             <template #control>
               <Button size="sm" variant="ghost" icon="refresh" :loading="infoBusy" @click="refreshInfo(true)">{{ t("set.srv.refresh") }}</Button>
             </template>
+          </SettingRow>
+          <SettingRow icon="file" :label="t('set.ext.guide')" :keywords="t('set.ext.guide.kw')" stack>
+            <template #description>{{ t('set.ext.guide.d') }}</template>
+            <div class="ext-actions">
+              <Button v-if="info?.extensionGuide" size="sm" variant="ghost" icon="file" @click="openExtensionGuide">{{ t('set.ext.guide.open') }}</Button>
+              <Button v-if="info?.extensionDir" size="sm" variant="ghost" icon="folderopen" @click="openExtensionDir">{{ t('set.ext.dir') }}</Button>
+              <Button size="sm" variant="ghost" icon="download" @click="openUrl(EXT_CHROME)">{{ t('set.ext.download') }}</Button>
+            </div>
           </SettingRow>
         </SettingSection>
 
@@ -1474,6 +1486,12 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.ext-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 /* ---------------------------------------------------------------- responsive */

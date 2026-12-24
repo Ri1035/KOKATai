@@ -2,6 +2,37 @@
 
 版本规则：`VERSION` 采用 `v主版本.次版本`（如 v1.0、v1.1），次版本逢 10 进 1（v1.9 之后为 v2.0），不出现三段式版本号。
 
+## v1.6 — 2026-12-24
+
+标准 Windows 一键安装包与扩展分发：NSIS 安装程序、安装/卸载钩子、内置 Chromium 扩展与安装说明、设置页直达入口；保持采集、数据库结构、统计功能与 v1.5 概览/性能实现不变，不加入专注会话/番茄钟。
+
+### 新增与变更
+
+- 新增 Tauri NSIS 安装流程：`app/src-tauri/nsis/installer.nsi` 将默认程序目录固定到 `%LOCALAPPDATA%\Programs\KOKATai`（当前用户安装，无需管理员）；`app/src-tauri/nsis/hooks.nsh` 在安装/卸载前调用 `kokatai.exe --quit` 优雅退出，首次安装且不存在 `AppConfig.json` 时写入 `{"General":{"IsStartatboot":true}}` 并登记开机启动项；升级不覆盖已有配置。
+- 安装包通过 `bundle.resources` 内置 `extension/chrome/` 与 `扩展安装说明.md`；卸载时清理程序文件、开始菜单快捷方式、启动项以及旧版 ZIP 安装遗留到程序目录的文档/截图，默认保留 `%LOCALAPPDATA%\KOKATai` 历史数据，仅在勾选删除应用数据时删除真实数据目录。
+- 后端 `app/src-tauri/src/commands.rs`：`AppInfo` 增加 `extensionDir`、`extensionGuide`，由可执行文件所在目录探测随包资源；新增 `open_file` 命令，用 Notepad 打开说明文档，避免 `.md` 默认关联到 Obsidian 等编辑器导致意外跳转；`app/src-tauri/src/lib.rs` 注册命令。前端 `app/src/lib/api.ts` 同步类型与 `openFile`。
+- 设置页「网站统计」：移除不存在的 Firefox 链接，文案明确为 Chromium 浏览器（Chrome / Edge / Brave）；新增「扩展安装说明」入口，提供「查看说明」「打开扩展目录」「下载扩展包」三个按钮（`app/src/pages/Settings.vue`），对应中英文文案 `set.ext.*` 与更新后的 `set.web.*`。
+- `scripts/package.ps1` 改为调用 `npm run tauri -- build --bundles nsis`，一次产出并校验三个发布产物：`KOKATai-v1.6-windows-x64-setup.exe`（NSIS 一键安装包）、`KOKATai-v1.6-windows-x64.zip`（便携/手动安装包，含安装脚本、文档、扩展和扩展说明）、`KOKATai-extension-v1.6.zip`（独立扩展包），各自生成 `.sha256`；脚本改为 ASCII 安全写法以兼容 Windows PowerShell 5.1。`scripts/install.ps1` 同步复制扩展说明。
+- 版本更新为 `VERSION` `v1.6`、`Cargo.toml` workspace `1.6.0`、`app/package.json` 与 `app/package-lock.json` `1.6.0`、`app/src-tauri/tauri.conf.json` `1.6.0`、扩展清单 `1.6`。
+- 文档：新增 `docs/plan-v1.6.md`、`扩展安装说明.md`；README 更新一键安装、扩展入口、卸载、开发与文档索引；截图更新为 `docs/screenshot-v1.6.png`（1440×900，设置页网站统计与扩展入口）。
+
+### 验证摘要
+
+- `npm run build`（`vue-tsc --noEmit && vite build`）：通过，1164 modules，1.55s；`cargo check -p kokatai-app` 通过；`cargo test --workspace`：409 passed（408 tai-core + 1 C# 兼容），0 failed，7 ignored；`node --test extension\tests\service-worker.test.mjs`：3 passed，0 failed。
+- NSIS 构建：`npm run tauri -- build --bundles nsis` 通过，release 2m 33s；setup `c49e2e8cabacc5403b54878ea1beeb99794e94a1681c7e896a69e26de973592d`（5,553,965 B）。便携 zip 与扩展 zip 的最终 SHA-256 见 Release 发布页与 `.sha256` 校验文件。
+- CDP 实机验证（真实数据，1440×900）：设置页显示 Chromium 文案与三个扩展按钮；`info.version=1.6.0`，`extensionDir` 与 `extensionGuide` 存在，扩展清单 1.6，网站服务运行，无控制台错误；实际点击「查看说明」成功用 Notepad 打开 `扩展安装说明.md`。
+- 安装验证：全新环境（临时移走真实数据目录）静默安装后创建 `%LOCALAPPDATA%\Programs\KOKATai\kokatai.exe`、`extension\chrome\manifest.json`（1.6）、`扩展安装说明.md`、种子配置 `{"General":{"IsStartatboot":true}}` 与启动项；新数据库可创建并正常采集。恢复真实数据后再次安装，`AppConfig.json` 哈希与数据保持一致。
+- 卸载验证：运行中应用通过卸载钩子优雅退出；卸载后程序目录完全移除（含旧版 ZIP 遗留的 README/CHANGELOG/docs），启动项删除，数据目录与配置保留（卸载前后 `AppConfig.json` SHA-256 一致）；使用 `/DELETEAPPDATA` 参数时，占位数据目录与启动项一并移除；`PRAGMA integrity_check=ok`，表计数 AppModels 234 / DailyLogModels 2217 / HoursLogModels 5405 / WebSiteModels 352 / WebUrlModels 2647 / WebBrowseLogModels 3907。
+- 最终重装并启动：日志 `KOKATai 1.6.0 starting`、既有 4.7 MB 数据库无新表/列、`tracker started`、`websocket server listening on 127.0.0.1:8908`；仅回环监听；浏览器扩展 `ego` 重连；启动项指向安装目录并以 `--selfStart` 启动。`install.ps1` 在临时目录以 PS5.1 执行通过（含扩展说明复制与启动项写入）。
+
+### 已知限制
+
+- 安装包与程序未做代码签名，首次运行可能触发 Windows SmartScreen 提示。
+- 浏览器扩展仍需在 Chrome / Edge / Brave 中手动加载（尚未上架扩展商店）；Firefox 不在本版范围。
+- WebView2 Runtime 缺失时安装程序通过官方引导程序联网安装。
+- NSIS 模板随仓库锁定为 Tauri 2.13.1 版本，后续升级 Tauri 需要对比模板差异。
+- NSIS 安装后的 `kokatai.exe` 与便携 zip 内的 exe 哈希不同（打包流程产生的字节差异），版号同为 1.6.0，均已实测可运行；发布清单以安装包/zip 的 SHA-256 为准。
+
 ## v1.5 — 2026-12-24
 
 概览首屏性能优化：拆分 ECharts 模块，完整模式专属卡片与图表扩展按需加载；功能、数据与协议保持不变。

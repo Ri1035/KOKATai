@@ -135,6 +135,22 @@ pub struct AppInfo {
     web_error: Option<&'static str>,
     /// Test instance (`TAI_ROOT`): never starts the extension server.
     sandbox: bool,
+    /// Bundled Chromium extension folder next to the executable, when present.
+    extension_dir: Option<String>,
+    /// Bundled extension setup guide next to the executable, when present.
+    extension_guide: Option<String>,
+}
+
+fn extension_assets() -> (Option<String>, Option<String>) {
+    let Some(base) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|p| p.to_path_buf())) else {
+        return (None, None);
+    };
+    let dir = base.join("extension").join("chrome");
+    let guide = base.join("扩展安装说明.md");
+    (
+        dir.is_dir().then(|| dir.display().to_string()),
+        guide.is_file().then(|| guide.display().to_string()),
+    )
 }
 
 /// `retry`: when web stats are on and the server is not running, try to start it again first (设置 › 服务状态 ›
@@ -145,12 +161,15 @@ pub fn app_info(app: AppHandle, st: State<AppState>, retry: Option<bool>) -> App
         log::info!("web server: retry start (manual refresh)");
         crate::apply_web_server(&app, true);
     }
+    let (extension_dir, extension_guide) = extension_assets();
     AppInfo {
         version: app.package_info().version.to_string(),
         data_dir: st.shared.data_dir.display().to_string(),
         web_server_running: st.web.lock().is_some(),
         web_error: st.web_error.lock().map(crate::WebError::code),
         sandbox: crate::is_sandbox(),
+        extension_dir,
+        extension_guide,
     }
 }
 
@@ -714,6 +733,16 @@ pub fn open_path(path: String) -> R<()> {
 #[tauri::command]
 pub fn reveal_in_folder(path: String) -> R<()> {
     std::process::Command::new("explorer").arg(format!("/select,{path}")).spawn().map(|_| ()).map_err(e("reveal_in_folder"))
+}
+
+/// Open the bundled text guide in Notepad, independent of the user's .md file association.
+#[tauri::command]
+pub fn open_file(path: String) -> R<()> {
+    std::process::Command::new("notepad.exe")
+        .arg(&path)
+        .spawn()
+        .map(|_| ())
+        .map_err(e("open_file"))
 }
 
 /// Open an http(s) URL in the default browser.

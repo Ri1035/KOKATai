@@ -110,7 +110,7 @@ foreach ($file in @('README.md', 'CHANGELOG.md', 'LICENSE', 'VERSION', $guideNam
 Copy-Item -LiteralPath (Join-Path $root 'extension\chrome') -Destination (Join-Path $stage 'extension\chrome') -Recurse
 New-Item -ItemType Directory -Path (Join-Path $stage 'docs') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'docs\DEVLOG.md') -Destination (Join-Path $stage 'docs\DEVLOG.md')
-foreach ($doc in @('docs\research-v1.3.md', 'docs\overview-plan-v1.3.md', 'docs\plan-v1.4.md', 'docs\plan-v1.5.md', 'docs\plan-v1.6.md', 'docs\plan-v1.7.md', 'docs\plan-v1.8.md')) {
+foreach ($doc in @('docs\research-v1.3.md', 'docs\overview-plan-v1.3.md', 'docs\plan-v1.4.md', 'docs\plan-v1.5.md', 'docs\plan-v1.6.md', 'docs\plan-v1.7.md', 'docs\plan-v1.8.md', 'docs\plan-v1.9.md')) {
     $docPath = Join-Path $root $doc
     if (-not (Test-Path -LiteralPath $docPath)) { throw "Missing documentation: $docPath" }
     Copy-Item -LiteralPath $docPath -Destination (Join-Path $stage 'docs') -Force
@@ -153,6 +153,9 @@ $setupOut = Join-Path $dist "KOKATai-$version-windows-x64-setup.exe"
 if (Test-Path -LiteralPath $setupOut) { Remove-Item -LiteralPath $setupOut -Force }
 Copy-Item -LiteralPath $setup.FullName -Destination $setupOut -Force
 $setupHash = Write-Checksum $setupOut
+
+$verify = Join-Path $root 'scripts\verify.ps1'
+& $verify -Artifacts -SkipBuild -SkipTests
 
 Write-Output "Portable package: $zip"
 Write-Output "Portable SHA256: $zipHash"

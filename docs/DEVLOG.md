@@ -2,6 +2,64 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v1.9 — 2026-12-25
+
+### 目标
+
+- 1.x 功能冻结收官：不新增功能模块，保留全部现有功能与性能，不加入专注会话/番茄钟，不上架应用商店。
+- 设置 › 数据区补齐操作反馈：体检显示检查时间/耗时，压缩显示前后大小和节省空间，诊断保存后行内显示实际路径。
+- 把版本一致性、构建、测试与产物校验做成可复用脚本，打包后自动执行；用同一口径复测 v1.8 → v1.9 首屏性能；收口文档、安装验证与发布。
+
+### 实现
+
+- `app/src/pages/Settings.vue`：引入 `CompactResult` 类型与 `savedDiagPath` 状态；数据体检成功后显示 `检查于 HH:mm · N ms`，压缩成功后显示 `已压缩：before → after，节省 size`（`formatSize` 统一单位），诊断保存成功后把实际路径保存在页面状态并在行内显示（`.saved-path .path` 省略、`title` 保留完整路径）。结果只在页面会话内保存，不写配置/数据库。
+- `app/locales/zh-CN.json` / `app/locales/en.json`：新增 `set.health.at`、`set.compact.result`、`set.diag.savedTo`，并更新 `set.diag.saved` 文案。
+- `scripts/verify.ps1`（新增）：纯 ASCII、兼容 Windows PowerShell 5.1；校验 `VERSION` 与 workspace/package/tauri/extension 版本、locale 逻辑键（处理 `_one/_other` 等复数后缀与英文额外键）及占位符括号、`npm run build`、`cargo test --workspace`、扩展 Node 测试；`-Artifacts` 校验三类产物与 `.sha256`、便携 ZIP 内容、扩展 ZIP 清单和 exe 版本。
+- `scripts/perf-cdp.mjs`（新增）：以 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223` 启动指定 exe，3 次冷启动采样首屏 JS/CSS 文件字节、DOM 节点、JS 堆、工作集、卡片与 canvas 数，输出 JSON 摘要。
+- `scripts/package.ps1`：文档清单加入 `docs/plan-v1.9.md`，打包完成后自动运行 `scripts/verify.ps1 -Artifacts -SkipBuild -SkipTests`。
+- 版本：`VERSION` `v1.9`、根 `Cargo.toml` workspace `1.9.0`、`app/package.json` 与 `app/package-lock.json` `1.9.0`、`app/src-tauri/tauri.conf.json` `1.9.0`、`extension/chrome/manifest.json` `1.9`。
+- 文档：新增 `docs/plan-v1.9.md`、`docs/screenshot-v1.9.png`；README、CHANGELOG、本日志、设计记录与计划同步。
+
+### 构建与测试
+
+- 环境：Windows 11 家庭中文版 26H2 Build 26300.9711（x86_64），WebView2 159.0.4402.78，rustc/cargo 1.100.1，Node 24.13.0；真实数据目录 `%LOCALAPPDATA%\KOKATai`。
+- `scripts\verify.ps1`：全部通过；版本 `v1.9 / 1.9.0 / extension 1.9`；locale 2142 个逻辑键（zh 2142 / en 2347 条，含复数变体），占位符括号平衡；`npm run build` 通过（1164 modules）；`cargo test --workspace` 411 passed（410 tai-core + 1 C# 兼容测试），0 failed，7 ignored；扩展 Node 测试 3 passed，0 failed。
+- `scripts\package.ps1` 完整构建：`npm ci` 60 packages；`npm run build` 通过（1164 modules，1.80s）；Tauri release 2m42s；NSIS 打包 5.31 MiB。主要前端产物 `index-Dlq2KYu2.js` 512.23 kB、`Overview-D8_mOYIx.js` 115.78 kB、`Chart-D63FUHiM.js` 509.72 kB、`echarts-extras-B27d4Ood.js` 185.39 kB、`Settings-Ce7yTFeq.js` 73.02 kB。
+- 打包脚本自动产物校验：三类 `.sha256` 匹配；便携 ZIP 26 个文件、内部 exe 与构建输出一致；扩展 ZIP 版本 1.9；构建 exe 元数据 1.9.0；输出 `ALL CHECKS PASSED`。
+
+### 运行时与界面验证
+
+- 目标 release（打包前开发态，PID 27248）CDP，`%TEMP%\kokatai-v19-verify.mjs`，1440×900，21 项检查全部通过，`errors=[]`、`consoleErrors=[]`：数据体检显示 `检查于 00:25 · 3 ms`；压缩显示 `已压缩：4.7 MB → 4.6 MB，节省 28 KB`，数据库 4,878,336 → 4,849,664 B；诊断保存按钮真实点击后写入 `%LOCALAPPDATA%\KOKATai\KOKATai-diagnostics-2026-12-25.txt`（31,281 B），行内显示保存路径、toast 带实际文件名；长路径在 1440×900 下省略且 `title` 保留完整路径，900×680 窄窗无横向溢出。
+- 截图 `docs\screenshot-v1.9.png`（1440×900，159,677 B，SHA-256 `6fb250575a954e1d7ac2cbdd64002d8a2e7a595ebc0c5a3817384316d0d44ba1`）已人工查看；`%TEMP%\kokatai-v19-diag.png` 与 `%TEMP%\kokatai-v19-narrow.png` 分别确认长路径省略与窄窗布局。
+- 性能基线（`scripts\perf-cdp.mjs --runs 3`，3 次冷启动中位数）：
+
+| 指标 | v1.8 | v1.9 |
+| --- | --- | --- |
+| CDP 可用时间 | 790 ms | 718 ms |
+| 首屏 JS | 666,060 B / 11 文件 | 666,233 B / 11 文件 |
+| 首屏 CSS | 91,250 B | 91,250 B |
+| DOM 节点 | 462 | 388 |
+| JS 堆 | 13,698,162 B | 12,259,599 B |
+| 工作集 | 40,067,072 B | 42,426,368 B |
+| 卡片 / canvas | 4 / 0 | 4 / 0 |
+
+- 首屏 JS 增加 173 B（+0.03%），属于新增界面文案/分支的正常量级；CSS、卡片数与 canvas 数持平，CDP 可用时间、DOM 与 JS 堆下降；工作集为单次采样噪声，未作为阻塞项。
+
+### 打包、安装与发布验证
+
+- 最终目标 exe `target\release\kokatai.exe` 17,067,008 B，SHA-256 `330f50e434e624ed3fdd55a025904d41ac691bb07d4a03a26950d0ed1ddac4aa`；安装包 `dist\KOKATai-v1.9-windows-x64-setup.exe` 5,565,238 B，SHA-256 `0e66a81431e90ec7b0aa6fecc694a95738b812966fa601a9cc3227ac9cfa1f2b`；便携 ZIP 与独立扩展 ZIP 的最终哈希以 `dist\*.sha256` 和 GitHub Release 资产为准（便携 ZIP 内含文档，文档定稿后重打包会使哈希更新）。
+- 安装前备份：`%TEMP%\kokatai-v19-install-backup` 保存 `data.db` 4,870,144 B 与 `AppConfig.json`；真实数据 `PRAGMA integrity_check=ok`（卸载后复核）。静默安装 `setup.exe /S` 升级 v1.8 → v1.9：退出码 0；安装目录 `%LOCALAPPDATA%\Programs\KOKATai`，exe 17,067,008 B、ProductVersion 1.9.0、SHA-256 `fac550ceb1144e316ae6db6d36dcfdb1820655f5ea5a1dd8e3821ef02de4026d`（NSIS 写入 bundle 元数据后与构建 exe 哈希不同）；扩展清单 1.9；`扩展安装说明.md` 与卸载程序存在；`AppConfig.json` 哈希与安装前一致。
+- 启动安装版（PID 61684）：窗口标题 KOKATai、响应正常；日志 `KOKATai 1.9.0 starting`，既有 4.6 MB 数据库无新表/列，`tracker started`，WebSocket 仅监听 `127.0.0.1:8908`；运行后自启项修正为 `"C:\Users\KOKA\AppData\Local\Programs\KOKATai\kokatai.exe" --selfStart`。
+- 安装态 CDP（`%TEMP%\kokatai-v19-install-verify.mjs`）：`app_info.version=1.9.0`，扩展目录与指南存在；数据体检 `ok`、`detail=ok`，界面显示 `数据库完好 · 235 应用 / 2235 天 / 5467 时段 / 361 网站 / 3953 浏览 · 4.6 MB` 与 `检查于 01:27 · 4 ms`；体检/压缩/诊断保存按钮齐全；`noErrors` 为 true，输出 `v1.9 installed UI verification OK`。
+- 默认卸载 `/S` 实测（等待 12 s 让异步卸载器完成）：程序目录与 Run 值移除，`data.db`（4,870,144 B）与 `AppConfig.json` 保留，卸载后数据库 `integrity_check=ok`，无残留进程。随后重新静默安装并启动（PID 23976，工作集 38.3 MB）：ProductVersion 1.9.0、扩展 1.9，自启项指向安装路径，WebSocket 仅 `127.0.0.1:8908`，日志 `KOKATai 1.9.0 starting`、`opened in 2 ms`、无新表/列、`tracker started`；数据计数保持 235 / 2235 / 5467 / 361 / 3953，`integrity_check=ok`。本次未改安装器钩子，`/DELETEAPPDATA` 沿用 v1.6 已验证行为，未重复执行。
+- 发布：提交、标签 `v1.9`、`main` 推送与 GitHub Release 上传在最终重打包后完成；发布资产为 setup、便携 ZIP、扩展 ZIP 及各自 `.sha256`，最终哈希以发布页与 `.sha256` 为准。
+
+### 已知限制
+
+- 体检时间/耗时、压缩前后结果与诊断保存路径是页面会话内反馈，重启后不显示；数据与文件本身已落盘，重新检查/保存即可再次看到。
+- 长路径省略与窄窗布局通过真实保存路径和合成 DOM 路径验证；系统保存对话框的选择过程未人工操作，保存按钮的真实写入与界面状态已由 CDP 验证。
+- 性能数据仅代表本机 WebView2 冷启动环境；应用未代码签名，扩展仍需在 Chrome / Edge / Brave 手动加载。1.x 在 v1.9 功能冻结，后续仅处理明确 bug 或新需求。
+
 ## v1.8 — 2026-12-24
 
 ### 目标

@@ -2,6 +2,34 @@
 
 版本规则：`VERSION` 采用 `v主版本.次版本`（如 v1.0、v1.1），次版本逢 10 进 1（v1.9 之后为 v2.0），不出现三段式版本号。
 
+## v1.9 — 2026-12-25
+
+1.x 功能冻结收官版：设置 › 数据区补齐操作反馈，发布/验证流程脚本化，完成首屏性能复测与分发校验收口；不新增功能模块，不改数据库 schema、采集器、扩展协议与安装器，保留全部既有功能，不加入专注会话/番茄钟，不上架应用商店。
+
+### 新增与变更
+
+- `app/src/pages/Settings.vue`：数据体检完成后显示 `检查于 HH:mm · N ms`；数据库压缩完成后显示 `已压缩：4.7 MB → 4.6 MB，节省 28 KB` 格式的结果；诊断信息保存完成后在行内显示实际文件路径（长路径省略、悬停查看完整路径），toast 使用实际文件名。以上结果只保存在页面会话内，不写配置或数据库。
+- `app/locales/zh-CN.json`、`app/locales/en.json`：新增 `set.health.at`、`set.compact.result`、`set.diag.savedTo`，并更新 `set.diag.saved`。
+- `scripts/verify.ps1`（新增）：校验版本字段、locale 逻辑键/空值/占位符括号、前端构建、Rust workspace 测试与扩展 Node 测试；`-Artifacts` 额外校验三类产物、`.sha256`、ZIP 内容与 exe 版本。
+- `scripts/perf-cdp.mjs`（新增）：通过 WebView2 CDP 测量 3 次冷启动的首屏 JS/CSS 字节、DOM 节点、JS 堆、工作集、可见卡片与 canvas 数，输出 JSON。
+- `scripts/package.ps1`：文档清单加入 `docs/plan-v1.9.md`，打包完成后自动调用 `verify.ps1 -Artifacts -SkipBuild -SkipTests`。脚本保持纯 ASCII，兼容 Windows PowerShell 5.1。
+- 版本更新为 `VERSION` `v1.9`、`Cargo.toml` workspace `1.9.0`、`app/package.json` 与 `app/package-lock.json` `1.9.0`、`app/src-tauri/tauri.conf.json` `1.9.0`、扩展清单 `1.9`。
+- 文档：新增 `docs/plan-v1.9.md` 与 `docs/screenshot-v1.9.png`；README、本日志、`docs/DEVLOG.md` 与设计记录同步；`scripts/package.ps1` 收录 v1.9 计划文档。
+
+### 验证摘要
+
+- `scripts/verify.ps1`：通过；版本字段一致，locale 逻辑键一致，`npm run build` 通过（1164 modules）；`cargo test --workspace` 411 passed（410 tai-core + 1 C# 兼容测试），0 failed，7 ignored；扩展 Node 测试 3 passed，0 failed。
+- 真实数据 CDP（v1.9，1440×900）：21 项检查全部通过；数据体检显示 `检查于 00:25 · 3 ms`，返回 `数据库完好 · 235 应用 / 2234 天 / 5466 时段 / 361 网站 / 3953 浏览 · 4.7 MB`；压缩后显示 `已压缩：4.7 MB → 4.6 MB，节省 28 KB`，数据库 4,878,336 → 4,849,664 B，`ok` 保持；无运行时/控制台错误。
+- 诊断保存：点击真实「保存为文件」按钮，写入 `%LOCALAPPDATA%\KOKATai\KOKATai-diagnostics-2026-12-25.txt`（31,281 B），行内显示路径且 toast 带文件名；1440×900 长路径省略（合成长路径 DOM 验证）、900×680 下无横向溢出。
+- 性能（3 次冷启动中位数，v1.8 → v1.9）：CDP 可用时间 790 → 718 ms；首屏 JS 666,060 → 666,233 B（+173 B，+0.03%）；CSS 91,250 → 91,250 B；DOM 462 → 388；JS 堆 13,698,162 → 12,259,599 B；工作集 40,067,072 → 42,426,368 B；4 张卡片 / 0 canvas 保持。
+- 截图 `docs/screenshot-v1.9.png`（1440×900，159,677 B，SHA-256 `6fb250575a954e1d7ac2cbdd64002d8a2e7a595ebc0c5a3817384316d0d44ba1`）已人工核对。
+- 安装与发布验证见 `docs/DEVLOG.md`；产物 SHA-256 以 Release 发布页与 `.sha256` 校验文件为准。
+
+### 已知限制
+
+- 体检时间/耗时、压缩结果与诊断保存路径是页面会话内反馈，重启应用后不显示；数据体检与压缩本身的结果已写入数据库，诊断文件已保存到磁盘。
+- 长路径省略与窄窗布局使用合成 DOM 路径验证；系统保存对话框的选择过程未做人工交互测试，保存按钮的写入与界面状态由真实点击验证。
+
 ## v1.8 — 2026-12-24
 
 数据可靠性与管理：设置 › 数据新增按需「数据体检」「压缩数据库」，诊断信息可保存为文件，配置了备份目录后可一键打开；不新增依赖、不改数据库 schema/采集器/扩展协议与安装器，保留全部现有功能，不加入专注会话/番茄钟。

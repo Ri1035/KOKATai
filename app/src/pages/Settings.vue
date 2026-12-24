@@ -14,7 +14,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { langs, t, tn } from "../i18n";
 import T from "../i18n/T";
 import { dateText } from "../i18n/fmt";
-import { api, type AppInfo, type CategoryImport, type Config, type DataHealth } from "../lib/api";
+import { api, type AppInfo, type CategoryImport, type CompactResult, type Config, type DataHealth } from "../lib/api";
 import { state, fail, loadCategories, saveConfig, setLive, SYSTEM_FONT, toast } from "../lib/store";
 import { confirm, copyText } from "../lib/ui";
 import { openLegacyImport } from "../lib/legacy";
@@ -507,6 +507,7 @@ function openLogDir() {
 }
 const copyingDiag = ref(false);
 const savingDiag = ref(false);
+const savedDiagPath = ref<string | null>(null);
 async function copyDiagnostics() {
   copyingDiag.value = true;
   try {
@@ -536,7 +537,9 @@ async function saveDiagnostics() {
   savingDiag.value = true;
   try {
     await api.writeTextFile(path, await api.diagnosticsText());
-    toast(t("set.diag.saved"));
+    savedDiagPath.value = path;
+    const name = path.split(/[\\/]/).pop() || path;
+    toast(t("set.diag.saved", { name }));
   } catch (e) {
     fail(e);
   } finally {
@@ -549,7 +552,19 @@ const openUrl = (u: string) => api.openUrl(u).catch(fail);
 const health = ref<DataHealth | null>(null);
 const healthBusy = ref(false);
 const compacting = ref(false);
+const compactResult = ref<CompactResult | null>(null);
 const healthBad = computed(() => health.value !== null && !health.value.ok);
+const healthMeta = computed(() => {
+  if (healthBusy.value || !health.value) return "";
+  const time = health.value.checkedAt?.slice(11, 16) || "--:--";
+  return t("set.health.at", { time, ms: health.value.elapsedMs });
+});
+const compactResultText = computed(() => {
+  const r = compactResult.value;
+  if (!r) return "";
+  const saved = r.savedBytes === 0 ? "0 KB" : r.savedBytes < 1024 ? `${r.savedBytes} B` : fileSize(r.savedBytes);
+  return t("set.compact.result", { before: fileSize(r.beforeBytes), after: fileSize(r.afterBytes), size: saved });
+});
 const healthText = computed(() => {
   if (healthBusy.value) return t("set.health.checking");
   const h = health.value;
@@ -580,8 +595,10 @@ async function compactDatabase() {
   compacting.value = true;
   try {
     const r = await api.compactDatabase();
+    compactResult.value = r;
     if (health.value) health.value = { ...health.value, dbBytes: r.afterBytes };
-    toast(t("set.compact.done", { size: fileSize(r.savedBytes) }));
+    const saved = r.savedBytes === 0 ? "0 KB" : r.savedBytes < 1024 ? `${r.savedBytes} B` : fileSize(r.savedBytes);
+    toast(t("set.compact.done", { size: saved }));
   } catch (e) {
     fail(e);
   } finally {
@@ -1141,12 +1158,17 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
           <SettingRow icon="shield" :label="t('set.health')" :keywords="t('set.health.kw')">
             <template #description>
               <span class="tnum" :class="{ bad: healthBad }">{{ healthText }}</span>
+              <span v-if="healthMeta" class="health-meta tnum">{{ healthMeta }}</span>
             </template>
             <template #control>
               <Button size="sm" icon="shield" :loading="healthBusy" :disabled="compacting" @click="checkHealth">{{ t("set.health.check") }}</Button>
             </template>
           </SettingRow>
           <SettingRow icon="database" :label="t('set.compact')" :description="t('set.compact.d')" :keywords="t('set.compact.kw')">
+            <template #description>
+              <span v-if="compactResult" class="compact-result tnum">{{ compactResultText }}</span>
+              <template v-else>{{ t("set.compact.d") }}</template>
+            </template>
             <template #control>
               <Button
                 size="sm"
@@ -1245,6 +1267,13 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
             </template>
           </SettingRow>
           <SettingRow icon="copy" :label="t('set.diag')" :description="t('set.diag.d')" :keywords="t('set.diag.kw')">
+            <template #description>
+              <div v-if="savedDiagPath" class="saved-path">
+                <span class="saved-label">{{ t("set.diag.savedTo") }}</span>
+                <span class="mono path ellipsis" :title="savedDiagPath">{{ savedDiagPath }}</span>
+              </div>
+              <template v-else>{{ t("set.diag.d") }}</template>
+            </template>
             <template #control>
               <div class="ext-actions">
                 <Button size="sm" icon="copy" :disabled="copyingDiag || savingDiag" @click="copyDiagnostics">{{ t("set.diag.copy") }}</Button>
@@ -1520,6 +1549,27 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
   font-size: 11px;
   color: var(--muted-foreground);
   user-select: text;
+}
+.health-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+}
+.compact-result {
+  display: block;
+}
+.saved-path {
+  min-width: 0;
+  max-width: 100%;
+}
+.saved-path .path {
+  max-width: 100%;
+}
+.saved-label {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-foreground);
 }
 .about-row :deep(.main) {
   padding: 10px 0;

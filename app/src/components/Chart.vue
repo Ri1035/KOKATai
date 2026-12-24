@@ -11,11 +11,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as echarts from "echarts/core";
 import type { EChartsCoreOption, ECharts } from "echarts/core";
-import { BarChart, LineChart, PieChart, ScatterChart, HeatmapChart, RadarChart, CustomChart } from "echarts/charts";
-import {
-  GridComponent, RadarComponent, CalendarComponent, VisualMapComponent, MarkLineComponent, MarkAreaComponent,
-  MarkPointComponent, TooltipComponent, LegendComponent, AriaComponent,
-} from "echarts/components";
+import { LineChart } from "echarts/charts";
+import { GridComponent, MarkAreaComponent, AriaComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
 import { lang, t } from "../i18n";
@@ -23,11 +20,10 @@ import { applySelection, categoryPixel, chartLocale, chartTheme, themeTick, type
 import Icon from "./Icon.vue";
 import ChartCallout from "./charts/ChartCallout.vue";
 
-echarts.use([
-  BarChart, LineChart, PieChart, ScatterChart, HeatmapChart, RadarChart, CustomChart, GridComponent, RadarComponent,
-  CalendarComponent, VisualMapComponent, MarkLineComponent, MarkAreaComponent, MarkPointComponent, TooltipComponent,
-  LegendComponent, AriaComponent, LabelLayout, CanvasRenderer,
-]);
+// Base modules needed by the overview screen-time line chart. Every other series/component (bar, pie,
+// scatter, heatmap, radar, custom, tooltips, legends, markLine/markPoint…) lives in the async
+// lib/echarts-extras chunk and is loaded the first time an option actually needs it.
+echarts.use([LineChart, GridComponent, MarkAreaComponent, AriaComponent, LabelLayout, CanvasRenderer]);
 
 const props = withDefaults(
   defineProps<{
@@ -67,6 +63,55 @@ defineExpose({ instance: () => chart as ECharts | undefined });
 
 const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 let lastSig = "";
+let alive = true;
+let extrasPromise: Promise<void> | null = null;
+let extrasLoaded = false;
+let loadingExtras = false;
+
+function needsExtras(o: any): boolean {
+  const series = ([] as any[]).concat(o?.series ?? []);
+  for (const s of series) {
+    if (s?.type && s.type !== "line") return true;
+    if (s?.markLine || s?.markPoint) return true;
+  }
+  if (o?.radar || o?.calendar || o?.visualMap) return true;
+  if (o?.legend && o.legend.show !== false) return true;
+  if (o?.tooltip && o.tooltip.show !== false) return true;
+  return false;
+}
+function ensureExtras(): Promise<void> {
+  if (extrasLoaded) return Promise.resolve();
+  if (!extrasPromise) {
+    extrasPromise = import("../lib/echarts-extras")
+      .then(() => {
+        extrasLoaded = true;
+      })
+      .catch((err) => {
+        extrasPromise = null;
+        throw err;
+      });
+  }
+  return extrasPromise;
+}
+function requestExtras() {
+  if (loadingExtras) return;
+  loadingExtras = true;
+  ensureExtras()
+    .then(() => {
+      loadingExtras = false;
+      if (!alive) return;
+      if (chart) {
+        chart.dispose();
+        chart = undefined;
+        lastSig = "";
+      }
+      tryInit();
+    })
+    .catch((err) => {
+      loadingExtras = false;
+      console.error("KOKATai: failed to load chart modules", err);
+    });
+}
 function signature(o: any): string {
   const s = ([] as any[]).concat(o.series ?? []);
   return (
@@ -102,9 +147,20 @@ function placeCallout() {
   width.value = root.value?.clientWidth ?? 0;
 }
 
+function buildOption(): any {
+  return decorate({ aria: { enabled: true, decal: { show: false } }, animation: !reduced, ...(props.option as object) });
+}
+
 function apply(force = false) {
   if (!chart || props.empty) return;
-  const o = decorate({ aria: { enabled: true, decal: { show: false } }, animation: !reduced, ...(props.option as object) });
+  const o = buildOption();
+  if (!extrasLoaded && needsExtras(o)) {
+    chart.dispose();
+    chart = undefined;
+    lastSig = "";
+    requestExtras();
+    return;
+  }
   const sig = signature(o);
   chart.setOption(o, { notMerge: force || sig !== lastSig, lazyUpdate: true });
   lastSig = sig;
@@ -125,6 +181,10 @@ const toEvt = (p: any): ChartEvent => ({
 function tryInit() {
   const e = el.value;
   if (chart || !e || props.empty || e.clientWidth <= 0 || e.clientHeight <= 0) return;
+  if (!extrasLoaded && needsExtras(buildOption())) {
+    requestExtras();
+    return;
+  }
   chart = echarts.init(e, chartTheme(), { renderer: "canvas", locale: chartLocale() });
   const c = chart;
   c.on("click", (p) => emit("click", toEvt(p)));
@@ -196,6 +256,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  alive = false;
   ro?.disconnect();
   if (raf) cancelAnimationFrame(raf);
   chart?.dispose();

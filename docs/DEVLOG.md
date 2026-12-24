@@ -2,6 +2,82 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v1.5 — 2026-12-24
+
+### 目标
+
+- 在 v1.4 简洁/完整概览基础上优化首屏加载：减少简洁视图必须下载、解析和执行的 JavaScript，并让完整模式专属卡片与 ECharts 扩展模块只在需要时加载。
+- 保持全部既有功能、概览 8 张卡片、简单/完整切换与交互；不加入专注会话/番茄钟，不改数据库结构、WebSocket 地址/消息格式与扩展协议。
+- 形成可复现的前后测量数据，完成测试、实机验证、截图、打包安装与发布文档。
+
+### 基线（v1.4）
+
+- 构建产物：`RadarChart-BJRiwGzR.js` 702,671 B（ECharts 共享包）、`index-tYxbpEzA.js` 508,368 B、`Overview-BLCHbVtw.js` 141,767 B、`charts-D2Qgt8NT.js` 51,808 B；index CSS 65,941 B、Overview CSS 26,705 B、charts CSS 21,576 B。
+- 实机 CDP（真实数据，900×600 CSS 视口，页面稳定 2.5 s 后）：JS 1,440,751 B / 10 个文件，CSS 123,898 B，DOM 391，可见卡片 4，canvas 1，JS 堆 12.7 MB（`performance.memory` 单次采样）。
+- 冷启动 3 次：CDP target 就绪 874 / 549 / 657 ms（中位数 657 ms），工作集 40.9 / 40.7 / 41.0 MB。
+- 缓存命中 reload 3 次（`%TEMP%\kokatai-milestones-baseline.json`）：概览外壳/首张卡片 87.0 / 78.1 / 79.3 ms（中位数 79.3 ms），屏幕时间 canvas 134.4 / 122.1 / 127.4 ms（中位数 127.4 ms）。
+
+### 实现
+
+- `app/src/components/Chart.vue`：同步注册缩减为 `LineChart`、`GridComponent`、`MarkAreaComponent`、`AriaComponent`、`LabelLayout`、`CanvasRenderer`；新增 `needsExtras`、`ensureExtras`、`requestExtras`、`buildOption`，在初始化前依据 series 类型、markLine/markPoint、radar/calendar/visualMap、可见 legend/tooltip 判断是否需要扩展模块；扩展加载失败时在控制台记录 `KOKATai: failed to load chart modules` 并保留基础能力。组件卸载后通过 `alive` 防止异步回调操作已销毁实例。
+- 新增 `app/src/lib/echarts-extras.ts`：按需注册 `BarChart`、`PieChart`、`ScatterChart`、`HeatmapChart`、`RadarChart`、`CustomChart`、`TooltipComponent`、`LegendComponent`、`RadarComponent`、`CalendarComponent`、`VisualMapComponent`、`MarkLineComponent`、`MarkPointComponent`；完整模式的 `MonthBars` 柱/散点与设置页雷达、画廊图表共用该模块。
+- `app/src/pages/Overview.vue`：`HeatCard`、`AppBump`、`MonthBars`、`TreemapChart`、`AppLanes` 改为 `defineAsyncComponent`；拆出 `REST_ID`（`app/src/components/charts/rest.ts`）与 `lanesNeed`（`app/src/components/overview/laneLayout.ts`）；`TreemapChart.vue` 改为从 `rest.ts` 导入，`AppLanes.vue` 从 `laneLayout.ts` 再导出，避免常量引用把 6–24 KB 组件带入首屏图。
+- 决策记录：初版把 `ScreenChart` 也做成异步组件并带占位，构建产物将 `ScreenChart-*.js`（4.44 KB）与 `Overview-*.js`（108.35 KB）拆开；但 3 次 reload 的屏幕时间 canvas 为 222.1 / 180.7 / 170.4 ms（中位数 180.7 ms），慢于基线 127.4 ms，判断为“概览 → ScreenChart → Chart”额外异步瀑布。最终改回静态导入 `ScreenChart`，由概览 chunk 与 `Chart` 基础块并行加载，保留其余完整模式组件异步；最终中位数降到 116.3 ms。
+- 版本：`VERSION` `v1.5`、`Cargo.toml` workspace `1.5.0`、`app/package.json` 与 `app/package-lock.json` 顶层及 root `1.5.0`、`app/src-tauri/tauri.conf.json` `1.5.0`、`extension/chrome/manifest.json` `1.5`；`Cargo.lock` 随构建更新；无新增依赖。
+- 文档：新增 `docs/plan-v1.5.md`；README 更新截图、性能说明、迁移段落与文档索引；CHANGELOG、`KOKATai-重写方案.md` 同步；打包脚本收录 `docs/plan-v1.5.md`；截图 `docs/screenshot-v1.5.png`（1440×900，简单模式，新猫与沙漏图标正常）。
+
+### 构建与测试
+
+- 环境：Windows 11 家庭中文版 Build 26300.9711，2560×1600 @150%；WebView2 159.0.4402.78；rustc/cargo 1.100.1；Node 24.13.0。
+- `app` 下 `npm run build`：`vue-tsc --noEmit && vite build` 通过，最终 1164 modules，1.33s；未新增 npm 依赖。
+- `cargo test --workspace`：408 tai-core + 1 C# 兼容测试，共 409 passed，0 failed，7 ignored（10.78s，日志 `%TEMP%\kokatai-v15-tests.log`）。
+- `node --test extension\tests\service-worker.test.mjs`：3 passed，0 failed（105.1 ms，日志 `%TEMP%\kokatai-v15-node-tests.log`）。
+- Release 构建：`cargo build --release -p kokatai-app --features custom-protocol` 通过，2m31s；`target\release\kokatai.exe` 17,006,592 字节，LastWriteTime 2026-12-24 11:48:35，SHA-256 `8ae9bbfc00fb05c43b3c26966824caa96c68f6a0df7c5c622b71a7f8e8716fcf`。首次 release 构建与第二次 release 构建的差异只有 `Overview.vue` 将 `ScreenChart` 改回静态导入并重新构建前端，无 Rust 逻辑变化。
+
+### 运行时与 CDP 验证
+
+- 启动 `target\release\kokatai.exe`（真实数据目录 `%LOCALAPPDATA%\KOKATai`，环境 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223`）：PID 29076，标题 KOKATai，响应正常，启动后工作集约 40.6 MB。
+- 日志（`%LOCALAPPDATA%\KOKATai\Log\2026-12-24.log`）：`KOKATai 1.5.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`；既有数据库 4.7 MB，`new tables: none; new columns: none`；`tracker started`；`websocket server listening on 127.0.0.1:8908`；`browser extension connected: ego (1 connected)`；`autostart enabled in the system`（临时指向 target release，最终由安装脚本改回安装目录）。
+- `netstat -ano` 确认 8908 仅监听 `127.0.0.1`，扩展进程已建立回环连接；SQLite `PRAGMA integrity_check=ok`；读取时表计数 AppModels 234、DailyLogModels 2215、HoursLogModels 5392、WebSiteModels 352、WebUrlModels 2643、WebBrowseLogModels 3898（随采集增长）。
+- CDP 脚本 `%TEMP%\kokatai-v15-verify.mjs`（结果 `%TEMP%\kokatai-v15-verify.json`）：
+  - 初始：`.ov` 类 `ov narrow compact simple`，顶层 4 张卡片、canvas 1 个、11 个 JS 共 1,170,343 B、4 个 CSS 共 91,087 B、DOM 382 节点、本地存储 `simple`；`echarts-extras`、`HeatCard`、`AppBump`、`MonthBars`、`TreemapChart` 未加载。
+  - 点击“完整”：等待异步组件后 8 张卡片全部可见、canvas 2 个（例如 603×176 与 338×183，随窗口尺寸变化），加载 `echarts-extras` 与完整专属卡片，16 个 JS 共 1,391,463 B；JSON 资源列表确认 `HeatCard`、`TreemapChart`、`AppBump`、`MonthBars`、`echarts-extras` 均只在此时出现。
+  - 点回“简洁”：4 张卡片、1 个 canvas、`localStorage` 为 `simple`；已加载资源保留在 WebView 缓存中，DOM 390；随后 `Page.reload` 后仍为简洁且无异常。
+  - 全程 `Runtime.exceptionThrown`、`Runtime.consoleAPICalled(error)`、`Log.entryAdded(error)` 均为空；`validate` 脚本以 `v1.5 UI verification OK` 退出。
+- 截图：`docs/screenshot-v1.5.png` 由 CDP 在 1440×900、简单模式下捕获，112,967 字节，SHA-256 `68af3c82d7a7e9fbbd9a41da6ead79d5a25e0496ec68c73e95f57047c4952b41`；已人工查看，4 张卡片、顶部状态、图标与中文渲染正常。
+
+### 性能对照
+
+| 指标（缓存命中 reload；简单视图） | v1.4 基线 | v1.5 | 说明 |
+| --- | ---: | ---: | --- |
+| 首屏已加载 JS（初始简单视图） | 1,440,751 B / 10 文件 | 1,170,343 B / 11 文件 | 减少 270,408 B（18.8%） |
+| 首屏已加载 CSS（初始简单视图） | 123,898 B | 91,087 B | 减少 32,811 B（26.5%） |
+| DOM 节点（初始） | 391 | 382 | 减少 9 |
+| 顶层卡片 / canvas | 4 / 1 | 4 / 1 | 语义不变 |
+| 完整模式 | 8 卡片（未单独测全量字节） | 16 JS / 1,391,463 B，8 卡片 / 2 canvas | 扩展块只在切换后加载 |
+| 启动后工作集 | 40.7–41.0 MB（3 次冷启动） | 40.6 MB（1 次启动） | 单次采样，不作严格结论；交互后 44.0 MB 不计入对照 |
+| reload 外壳/首卡中位数 | 79.3 ms | 74.1 ms | 3 次缓存命中 reload |
+| reload 屏幕时间 canvas 中位数 | 127.4 ms | 116.3 ms | 3 次缓存命中 reload；首轮 162.3 ms 已保留 |
+
+- 资源字节来自 `performance.getEntriesByType('resource')` 的 `decodedBodySize` 与 `app/dist/assets` 文件大小（二者本次一致）；工作集来自 `Get-Process.WorkingSet64` 单次快照；页面堆为 `performance.memory` 单次读数，受 GC 与采样时刻影响，未作为核心对比项。
+- 页面初次加载后，切到完整模式再切回不会卸载已下载的 JS 资源（浏览器缓存保留），但组件实例、DOM 与 canvas 会按模式挂载/卸载；这是本轮资源收益只针对“启动即简洁、不切换完整”的场景的原因。
+
+### 打包与安装验证
+
+- Windows PowerShell 5.1 执行 `scripts\package.ps1 -SkipBuild` 退出 0；脚本校验 VERSION、扩展清单、`package.json`、`tauri.conf.json` 与 Cargo workspace 版本一致，并用当前 release exe 生成 `dist\KOKATai-v1.5-windows-x64.zip` 与 `.sha256`。首次用于安装验证的 zip 为 7,190,675 B，SHA-256 `a22a81f31fbaaf9d9a63cfbb0bf4adea7e1d5d8e49560bfea3b1b155472e3250`；随后仅补充文档并重新打包，最终发布包哈希以 Release 与 `.sha256` 为准，可执行文件内容不变。
+- 解压到 `%TEMP%\kokatai-v15-install`，用 Windows PowerShell 5.1 运行 `install.ps1`（`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`）退出 0；输出 `Startup registered: C:\Users\KOKA\AppData\Local\Programs\KOKATai\kokatai.exe --selfStart` 与 `Started: ...`。
+- 安装后进程 PID 46964，路径 `%LOCALAPPDATA%\Programs\KOKATai\kokatai.exe`，窗口标题 KOKATai，响应正常，工作集约 40.8 MB；安装的 exe 与 `target\release\kokatai.exe` 哈希均为 `8ae9bbfc00fb05c43b3c26966824caa96c68f6a0df7c5c622b71a7f8e8716fcf`。
+- 注册表 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 的 `KOKATai` 值为 `"C:\Users\KOKA\AppData\Local\Programs\KOKATai\kokatai.exe" --selfStart`；安装目录扩展 `manifest.json` 版本为 1.5；安装目录包含 `docs\screenshot-v1.5.png` 与 `docs\plan-v1.5.md`。
+- `netstat -ano` 显示 `127.0.0.1:8908` 由 46964 监听，扩展进程 28256 已回环连接；日志 `%LOCALAPPDATA%\KOKATai\Log\2026-12-24.log` 记录 `KOKATai 1.5.0 starting`（12:00:41 启动会话）、既有数据库 4.7 MB（`new tables: none; new columns: none`）、`tracker started`、`websocket server listening on 127.0.0.1:8908`、`autostart: setting true, system entry consistent`，12:00:51 记录 `browser extension connected: ego (1 connected)`。
+- 数据完整性：`PRAGMA integrity_check=ok`；沿用旧数据目录且不迁移、不删除历史数据。
+
+### 已知限制
+
+- 简洁视图仍需加载 ECharts 折线图基础块（约 511 KB），本轮未替换图表实现；首次进入完整模式首次加载扩展块与完整卡片，会有一次短暂等待。
+- 本机单机测量，不含低速磁盘冷启动、不同 DPI/窗口尺寸、低内存设备；`npm run build` 与 release 构建时间也受增量编译影响。
+- 旧版截图中仍显示历史界面/图标；v1.5 截图仅覆盖简单视图。
+- 安装包未签名；WebView2 Runtime 依赖系统已有版本。
+
 ## v1.4 — 2026-12-24
 
 ### 目标

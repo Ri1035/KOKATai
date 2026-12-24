@@ -1,9 +1,5 @@
-<script lang="ts">
-/** id of the merged "其他 N 个" tile */
-export const REST_ID = "__rest";
-</script>
-
 <script setup lang="ts">
+import { REST_ID } from "./rest";
 /**
  * TreemapChart: flat one-level treemap (12-dense-varied §5 F 网站: tile area = time). 13 §9.3.2 "quiet tiles": each
  * tile is the card colour + 7% (dark 9%) of its item colour (no accent edge)

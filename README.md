@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-orange" alt="Rust and Tauri 2">
 </p>
 
-![KOKATai 主界面](docs/screenshot-v1.4.png)
+![KOKATai 主界面](docs/screenshot-v1.5.png)
 
 ## 它是什么
 
@@ -38,7 +38,7 @@ KOKATai 是一个不依赖账号、默认不上传数据的桌面时间统计工
 | 浏览器扩展 | Chrome / Edge Manifest V3；断线时最多缓存 500 条待补发记录，重连后按顺序发送 |
 | 数据迁移 | 支持从旧版 Tai（1.x）或 KOKATai 历史版本导入，导入前自动备份 |
 
-> v1.4 起概览默认简洁；简洁模式下不挂载被收起的图表组件，切到完整模式时按需加载。设计取舍见 [docs/overview-plan-v1.3.md](docs/overview-plan-v1.3.md)，实施与验收见 [docs/plan-v1.4.md](docs/plan-v1.4.md)。
+> v1.4 起概览默认简洁；简洁模式下不挂载被收起的图表组件，切到完整模式时按需加载。设计取舍见 [docs/overview-plan-v1.3.md](docs/overview-plan-v1.3.md)，实施与验收见 [docs/plan-v1.4.md](docs/plan-v1.4.md)。v1.5 进一步拆分 ECharts 模块：简单模式首屏加载的 JS 从约 1,408 KiB 降到约 1,143 KiB（约 -19%），完整模式专属图表与 ECharts 扩展模块只在切换后加载；测量口径与结果见 [docs/plan-v1.5.md](docs/plan-v1.5.md)。
 
 ## 快速开始
 
@@ -91,6 +91,7 @@ kokatai.exe --quit
 
 ### 从旧版迁移
 
+- **KOKATai v1.4 → v1.5**：覆盖安装并启动，沿用同一数据目录；扩展版本同步到 1.5，在扩展页面重新加载即可。本版只改概览资源加载与打包，不改数据库结构或通信协议。
 - **KOKATai v1.3 → v1.4**：覆盖安装并启动，沿用同一数据目录；扩展版本同步到 1.4，重新加载即可。概览默认进入简洁视图，选择会记在本机。
 - **KOKATai v1.2 → v1.3**：覆盖安装并启动，沿用同一数据目录；重新加载浏览器扩展以应用新图标和修复。
 - **KOKATai v1.0 / v1.1 → 最新版**：直接覆盖安装，历史记录与设置保留。
@@ -124,7 +125,7 @@ cargo build --release -p kokatai-app --features custom-protocol
 powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1
 ```
 
-产物位于 `target\release\kokatai.exe` 或 `dist\KOKATai-v1.4-windows-x64.zip`。
+产物位于 `target\release\kokatai.exe` 或 `dist\KOKATai-v1.5-windows-x64.zip`。
 
 ### 目录结构
 
@@ -139,7 +140,7 @@ docs/                   开发日志、截图与方案文档
 reference/              上游源码（不参与发布包）
 ```
 
-版本使用 `v主版本.次版本`（例如 `v1.3`），内部构建号使用 `1.3.0`；每次发布同步更新 `VERSION`、Cargo、npm、Tauri 与扩展清单。变更记录见 [CHANGELOG.md](CHANGELOG.md)，开发记录见 [docs/DEVLOG.md](docs/DEVLOG.md)。
+版本使用 `v主版本.次版本`（例如 `v1.5`），内部构建号使用 `1.5.0`；每次发布同步更新 `VERSION`、Cargo、npm、Tauri 与扩展清单。变更记录见 [CHANGELOG.md](CHANGELOG.md)，开发记录见 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
 ## 文档
 
@@ -150,6 +151,7 @@ reference/              上游源码（不参与发布包）
 | [docs/research-v1.3.md](docs/research-v1.3.md) | 自动时间追踪产品竞品调研 |
 | [docs/overview-plan-v1.3.md](docs/overview-plan-v1.3.md) | 概览页简化方案（v1.4 已落地简洁/完整切换的最小实现） |
 | [docs/plan-v1.4.md](docs/plan-v1.4.md) | v1.4 概览简洁视图的迭代计划、取舍与验证方式 |
+| [docs/plan-v1.5.md](docs/plan-v1.5.md) | v1.5 首屏资源优化、测量基线、实现与验收记录 |
 | [KOKATai-重写方案.md](KOKATai-重写方案.md) | 重写范围、架构与验收记录 |
 
 ## 已知限制
@@ -159,6 +161,7 @@ reference/              上游源码（不参与发布包）
 - 旧版数据中可能存在旧安装目录的网站图标绝对路径，迁移后部分图标可能缺失，不影响时长统计。
 - 统计规则、闲置判定与历史数据口径沿用 Tai 核心；旧版 Tai 留下的历史总量差异保留在旧库中。
 - 简洁/完整视图选择保存在本机 WebView 存储中，不写入 SQLite，也不会随数据备份或导入迁移。
+- 简洁视图的屏幕时间折线图仍使用 ECharts 基础运行块（约 511 KB），首屏 JS 的其余体积主要是该块与应用入口；完整模式专属图表模块按需加载。性能数据来自本机 WebView2 的 CDP 采样，未覆盖所有硬件与冷启动场景。
 
 ## 许可与上游
 

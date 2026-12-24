@@ -13,7 +13,7 @@
 // D 应用排行 = meter list (a short list shrinks to its rows and 什么时候用的 = app lanes fills the column, §9.6), N 应用走势 · 近 8 周 = bump line, M 近 12 月 = bars (the only bar chart).
 // Item colours = icon colours (lib/iconColor), category colours only in B. No focus, rings, goals or productivity.
 // URL state: ?r=week, ?d=yyyy-MM-dd.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { t as tx, tn } from "../i18n";
 import { cap } from "../i18n/core";
@@ -27,8 +27,8 @@ import { iconColor, itemColor } from "../lib/iconColor";
 import PeriodNav from "../components/PeriodNav.vue";
 import Icon from "../components/Icon.vue";
 import { Skeleton } from "../components/ui";
-import { TreemapChart, type TreemapItem } from "../components/charts";
-import { REST_ID } from "../components/charts/TreemapChart.vue";
+import type { TreemapItem } from "../components/charts";
+import { REST_ID } from "../components/charts/rest";
 import HourPopover from "../components/overview/HourPopover.vue";
 import { catInfos } from "../lib/categories";
 import { daysBetween, rangeFor, sd, sum, type Mode } from "../components/overview/data";
@@ -43,15 +43,24 @@ import DeltaBadge from "../components/overview/DeltaBadge.vue";
 import Fill from "../components/overview/Fill.vue";
 import ScreenChart, { type StripApp } from "../components/overview/ScreenChart.vue";
 import AppRank, { rankNeed, rankNeedMax, type RankRow } from "../components/overview/AppRank.vue";
-import AppLanes, { lanesNeed, type Lane } from "../components/overview/AppLanes.vue";
+import type { Lane } from "../components/overview/AppLanes.vue";
+import { lanesNeed } from "../components/overview/laneLayout";
 import ShrinkStack from "../components/overview/ShrinkStack.vue";
 import { useSize } from "../components/overview/useSize";
-import HeatCard from "../components/overview/HeatCard.vue";
 import CardRange from "../components/overview/CardRange.vue";
 import SiteHourPopover from "../components/web/HourPopover.vue";
 import InsightBlock from "../components/overview/InsightBlock.vue";
-import AppBump, { type BumpLane } from "../components/overview/AppBump.vue";
-import MonthBars, { type MonthBar } from "../components/overview/MonthBars.vue";
+import type { BumpLane } from "../components/overview/AppBump.vue";
+import type { MonthBar } from "../components/overview/MonthBars.vue";
+
+// The screen-time chart stays a static dependency so its ECharts line module loads in parallel with
+// the overview chunk (no async waterfall before the main chart paints). Full-mode-only cards are split
+// out, so the launch view never downloads heatmap / bump / monthly-bar code until the user asks for it.
+const HeatCard = defineAsyncComponent(() => import("../components/overview/HeatCard.vue"));
+const AppBump = defineAsyncComponent(() => import("../components/overview/AppBump.vue"));
+const MonthBars = defineAsyncComponent(() => import("../components/overview/MonthBars.vue"));
+const TreemapChart = defineAsyncComponent(() => import("../components/charts/TreemapChart.vue"));
+const AppLanes = defineAsyncComponent(() => import("../components/overview/AppLanes.vue"));
 
 const route = useRoute();
 const router = useRouter();

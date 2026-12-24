@@ -2,6 +2,36 @@
 
 版本规则：`VERSION` 采用 `v主版本.次版本`（如 v1.0、v1.1），次版本逢 10 进 1（v1.9 之后为 v2.0），不出现三段式版本号。
 
+## v1.5 — 2026-12-24
+
+概览首屏性能优化：拆分 ECharts 模块，完整模式专属卡片与图表扩展按需加载；功能、数据与协议保持不变。
+
+### 新增与变更
+
+- `app/src/components/Chart.vue`：基础注册只保留折线图及网格、标线区域、无障碍与布局模块；柱状、饼图、散点、热力、雷达、自定义系列及图例、提示框、日历、视觉映射、标线、标注点等改为按需加载，由 `app/src/lib/echarts-extras.ts` 统一注册。`Chart.vue` 会依据 option 的 series 类型、标记线、雷达/日历/视觉映射与可见的 legend/tooltip 判断是否需要扩展块，首次需要时异步加载并重建图表；现有所有图表继续走同一个包装组件。
+- `app/src/pages/Overview.vue`：`ScreenChart` 保持静态依赖以并行加载折线图基础块，避免异步瀑布拖慢主图；`HeatCard`、`AppBump`、`MonthBars`、`TreemapChart`、`AppLanes` 改为 `defineAsyncComponent`，简洁模式不请求这些模块。
+- 新增 `app/src/components/charts/rest.ts` 与 `app/src/components/overview/laneLayout.ts`，拆出 `REST_ID` 与 `lanesNeed`，避免仅引用常量时把重量级组件带进入口依赖图；`TreemapChart.vue` 与 `AppLanes.vue` 改为从新模块导入/再导出。
+- 版本更新为 `v1.5` / 内部 `1.5.0`、扩展 `1.5`、Tauri 应用清单 `1.5.0`；`Cargo.lock` 随构建更新，无新增运行依赖。
+- 文档：新增 `docs/plan-v1.5.md`；README 更新截图、性能说明、迁移说明与文档索引；打包脚本收录 v1.5 计划；新增 `docs/screenshot-v1.5.png`（简洁视图，1440×900）。
+
+### 验证摘要
+
+- `npm run build`（`vue-tsc --noEmit` + Vite）：通过，1164 modules，1.33s。
+- `cargo test --workspace`：tai-core 408 passed + C# 兼容测试 1 passed，共 409 passed，0 failed，7 ignored。
+- `node --test extension\tests\service-worker.test.mjs`：3 passed，0 failed。
+- Release 构建（`cargo build --release -p kokatai-app --features custom-protocol`）通过；`target\release\kokatai.exe` 17,006,592 字节，SHA-256 `8ae9bbfc00fb05c43b3c26966824caa96c68f6a0df7c5c622b71a7f8e8716fcf`。
+- CDP 实机验证（真实数据，900×600 CSS 视口）：简洁模式 4 张卡片、1 个 canvas、11 个 JS 文件共 1,170,343 字节（v1.4 基线 10 个 JS 文件共 1,440,751 字节，减少 18.8%），CSS 91,087 字节（基线 123,898 字节，减少 26.5%），DOM 382 节点（基线 391）；完整模式 8 张卡片、2 个 canvas，共 16 个 JS 文件 1,391,463 字节，`echarts-extras` 与完整专属卡片只在切换后加载；切回简洁和刷新后保持简洁，无运行时异常或控制台错误。
+- 3 次缓存命中 reload 的首屏里程碑：概览外壳/首张卡片中位数 74.1 ms（v1.4 基线 79.3 ms），屏幕时间 canvas 中位数 116.3 ms（基线 127.4 ms）；首轮为 114.9 / 162.3 ms，属于单次冷缓存波动，不将中位数当作冷启动结论。
+- 启动日志确认 `KOKATai 1.5.0 starting`、既有 4.7 MB SQLite 无新增表/列、tracker 启动、WebSocket 仅监听 `127.0.0.1:8908`；浏览器扩展 `ego` 重连成功；`PRAGMA integrity_check=ok`。
+- Windows PowerShell 5.1 打包与解压安装验证通过；发布包 SHA-256 见发布页与 `.sha256` 校验文件，详细记录见 `docs/DEVLOG.md`。
+
+### 已知限制
+
+- 简洁视图仍加载 ECharts 折线图基础块（约 511 KB）；本轮仅拆分扩展模块与完整模式组件，不改图表实现。
+- 性能数据来自本机 WebView2 CDP 采样与单次工作集快照，不覆盖所有硬件、冷启动或长时间运行场景。
+- 视图选择仍保存在本机 WebView 存储，不写入 SQLite，不随备份/导入迁移。
+- 发布包仍未签名；WebView2 Runtime 依赖系统已有版本。
+
 ## v1.4 — 2026-12-24
 
 概览默认进入简洁视图，减少首屏信息密度，同时保留完整视图与全部既有功能；本轮不加入专注会话/番茄钟。

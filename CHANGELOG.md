@@ -2,6 +2,34 @@
 
 版本规则：`VERSION` 采用 `v主版本.次版本`（如 v1.0、v1.1），次版本逢 10 进 1（v1.9 之后为 v2.0），不出现三段式版本号。
 
+## v1.8 — 2026-12-24
+
+数据可靠性与管理：设置 › 数据新增按需「数据体检」「压缩数据库」，诊断信息可保存为文件，配置了备份目录后可一键打开；不新增依赖、不改数据库 schema/采集器/扩展协议与安装器，保留全部现有功能，不加入专注会话/番茄钟。
+
+### 新增与变更
+
+- `crates/tai-core/src/db.rs`：新增 `DbHealth` / `DbCounts` / `DbCompact` 与 `Db::health()`（`PRAGMA quick_check(1)` + 五张核心表记录数）、`Db::compact()`（`VACUUM` + 前后文件大小）；补 `health_reports_ok_and_counts`、`compact_keeps_rows_and_health` 两个单元测试。
+- `app/src-tauri/src/data_health.rs`（新增）：后台命令 `data_health`、`compact_database`，通过 `spawn_blocking` 避免卡住界面；压缩前调用 `backup::Job::wait_idle()` 等正在进行的备份/导入结束并阻止新的备份，压缩失败返回带日志的错误码。`app/src-tauri/src/backup.rs` 新增 `wait_idle()`；`app/src-tauri/src/lib.rs` 注册模块与命令。
+- `app/src/lib/api.ts`：新增 `DataHealth`、`CompactResult` 类型与 `dataHealth()`、`compactDatabase()`、`writeTextFile()` 封装。
+- `app/src/pages/Settings.vue`：设置 › 数据新增「数据体检」行（点击检查后显示数据库大小与 应用/天/时段/网站/浏览 记录数，失败显示检查信息）与「压缩数据库」行（备份/检查进行中禁用，完成后提示节省空间）；「诊断信息」保留复制并新增「保存为文件」（系统保存对话框，默认写入数据目录下的 `KOKATai-diagnostics-日期.txt`）；配置备份目录后该行新增「打开」按钮。
+- 中英文文案 `set.health.*`、`set.compact.*`、`set.diag.save/saveTitle/saved`、`err.compact` 已补齐并更新 `set.diag.d`。
+- 版本更新为 `VERSION` `v1.8`、`Cargo.toml` workspace `1.8.0`、`app/package.json` 与 `app/package-lock.json` `1.8.0`、`app/src-tauri/tauri.conf.json` `1.8.0`、扩展清单 `1.8`。
+- 文档：新增 `docs/plan-v1.8.md` 与 `docs/screenshot-v1.8.png`；README、本日志、`docs/DEVLOG.md`、设计记录同步；`scripts/package.ps1` 收录 v1.8 计划文档。
+
+### 验证摘要
+
+- `npm run build`（`vue-tsc --noEmit && vite build`）：通过，1164 modules，1.83s；`cargo test --workspace`：410 tai-core + 1 C# 兼容测试，共 411 passed，0 failed，7 ignored；`node --test extension/tests/service-worker.test.mjs`：3 passed，0 failed。
+- 真实数据 CDP（v1.8，1440×900）：设置页「数据体检」检查返回 `ok`，界面显示 `数据库完好 · 234 应用 / 2218 天 / 5424 时段 / 352 网站 / 3912 浏览 · 4.6 MB`，与只读 API 一致（检查耗时 3 ms）；点击「压缩」后提示 `已压缩数据库，节省 120 KB`，数据库文件 4,947,968 → 4,825,088 B，压缩前后应用/天/时段/网站/浏览计数一致，`quick_check`/`integrity_check` 均为 `ok`，采集与扩展连接持续正常。
+- 诊断保存：界面按钮存在；通过 `write_text_file` 将 `diagnostics_text` 写入临时文件成功（30,464 字符）；系统保存对话框由现有 Tauri dialog 插件处理（与分类导出同一插件调用）。
+- 备份目录入口：用临时备份目录配置验证设置页出现「备份到」行以及「打开」「更改…」按钮，验证后已恢复原配置（SHA-256 `9b905577641d404a547548e25d79a908235f228a35d4ec22fcca62ea4e9c20ae`）。
+- 截图 `docs/screenshot-v1.8.png`（1440×900，160,486 B，SHA-256 `165e35173b481bee5d722ae86659825609d5a9d81fc7e62b2637ec62c46269fd`）已人工核对，显示数据体检结果、压缩数据库行与“节省 120 KB”提示。
+- 安装与发布验证见 `docs/DEVLOG.md`；产物 SHA-256 以 Release 发布页与 `.sha256` 校验文件为准。
+
+### 已知限制
+
+- 数据体检使用 `quick_check(1)` 做快速结构与页一致性检查，不逐行校验所有索引内容；压缩期间数据库写入会短暂等待。
+- 保存诊断信息的系统保存对话框在自动化中只验证了按钮与底层写入 IPC，未脚本化操作系统原生对话框；备份目录的「打开」同样依赖系统默认文件管理器。
+
 ## v1.7 — 2026-12-24
 
 概览屏幕时间图改用原生 SVG：简洁首屏不再下载和解析 ECharts 运行时，图表的折线、面积、对比虚线与交互保持；数据库、采集器、扩展协议与安装方式不变，不加入专注会话/番茄钟，不删除既有功能。

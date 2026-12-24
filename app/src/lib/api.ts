@@ -237,6 +237,26 @@ export interface BackupStatus {
   count: number;
   dbBytes: number;
 }
+/** On-demand database check in Settings › 数据. */
+export interface DataHealth {
+  ok: boolean;
+  detail: string;
+  checkedAt: string;
+  elapsedMs: number;
+  dbBytes: number;
+  apps: number;
+  days: number;
+  hours: number;
+  sites: number;
+  pages: number;
+}
+/** Result of compacting the database with VACUUM. */
+export interface CompactResult {
+  beforeBytes: number;
+  afterBytes: number;
+  savedBytes: number;
+  elapsedMs: number;
+}
 
 /** The displays outside the window: the taskbar timer with its second line (this app, or all of today), the desktop
  *  panel; locked = clicks go through both. */
@@ -817,6 +837,12 @@ export const api = {
   backupStatus: () => call<BackupStatus>("backup_status"),
   /** Works while the automatic one is off; needs a folder. */
   backupNow: () => call<BackupStatus>("backup_now"),
+  /** SQLite quick check + row counts; read-only. */
+  dataHealth: () => call<DataHealth>("data_health"),
+  /** VACUUM the database; records and schema stay the same. */
+  compactDatabase: () => call<CompactResult>("compact_database"),
+  /** Save user-picked text (used by diagnostics export). */
+  writeTextFile: (path: string, content: string) => call<void>("write_text_file", { path, content }),
 
   // ---- 导入数据 (components/LegacyImport.vue)
   legacyStatus: () => call<LegacyStatus>("legacy_status"),

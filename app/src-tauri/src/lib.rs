@@ -3,6 +3,7 @@
 
 mod backup;
 mod commands;
+mod data_health;
 mod detail;
 mod diagnostics;
 mod err;
@@ -718,6 +719,8 @@ pub fn run() {
             diagnostics::diagnostics_text,
             backup::backup_status,
             backup::backup_now,
+            data_health::data_health,
+            data_health::compact_database,
             legacy::legacy_status,
             legacy::legacy_scan,
             legacy::legacy_inspect,

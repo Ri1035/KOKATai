@@ -126,6 +126,31 @@ const LATE_COLUMNS: &[(&str, &str, &str)] = &[
     ("WebSiteModels", "Alias", "nvarchar NULL DEFAULT ''"),
 ];
 
+/// Row counts reported by [`Db::health`] (the tables a user sees in statistics).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DbCounts {
+    pub apps: i64,
+    pub days: i64,
+    pub hours: i64,
+    pub sites: i64,
+    pub pages: i64,
+}
+
+/// Result of an explicit [`Db::health`] check. `ok` is true only when SQLite's `quick_check(1)` returned `ok`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DbHealth {
+    pub ok: bool,
+    pub detail: String,
+    pub counts: DbCounts,
+}
+
+/// Bytes before and after [`Db::compact`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DbCompact {
+    pub before_bytes: u64,
+    pub after_bytes: u64,
+}
+
 /// One serialized connection. All tracking writes are tiny, and the UI reads are
 /// short aggregate queries, so a single mutex-guarded connection removes every
 /// "database is locked" race the old reader/writer juggling had.
@@ -285,6 +310,46 @@ impl Db {
     /// [`Db::replace_from`] is never served afterwards.
     pub(crate) fn cache_key(&self) -> (PathBuf, u64) {
         (self.path.clone(), self.epoch.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// Quick database check plus the row counts shown by the Settings data check. Read-only; a failed check still
+    /// tries the counts so the call never fails just because one table is damaged.
+    pub fn health(&self) -> DbHealth {
+        let c = self.conn();
+        let (ok, detail) = match c.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0)) {
+            Ok(s) => (s == "ok", s),
+            Err(err) => (false, err.to_string()),
+        };
+        let counts = c
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM AppModels), (SELECT COUNT(*) FROM DailyLogModels), \
+                        (SELECT COUNT(*) FROM HoursLogModels), (SELECT COUNT(*) FROM WebSiteModels), \
+                        (SELECT COUNT(*) FROM WebBrowseLogModels)",
+                [],
+                |r| {
+                    Ok(DbCounts {
+                        apps: r.get(0)?,
+                        days: r.get(1)?,
+                        hours: r.get(2)?,
+                        sites: r.get(3)?,
+                        pages: r.get(4)?,
+                    })
+                },
+            )
+            .unwrap_or_default();
+        DbHealth { ok, detail, counts }
+    }
+
+    /// Rebuild the database file with `VACUUM`, reclaiming pages freed by deleted records. Content and schema are
+    /// unchanged. The connection is held for the whole rebuild; callers that can overlap a backup should wait for it.
+    pub fn compact(&self) -> Result<DbCompact> {
+        let c = self.conn();
+        let size = || std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
+        let before_bytes = size();
+        c.execute_batch("VACUUM").context("compact database")?;
+        let after_bytes = size();
+        drop(c);
+        Ok(DbCompact { before_bytes, after_bytes })
     }
 
     /// An import begins: until the returned value is dropped, late writers that nobody can stop (website icons) stay
@@ -706,6 +771,37 @@ mod tests {
         db.replace_from_conn(&empty, Some(hold.changes), false).unwrap();
         drop(hold);
         assert!(!db.has_rows().unwrap());
+    }
+
+    #[test]
+    fn health_reports_ok_and_counts() {
+        let db = Db::open_in_memory().unwrap();
+        db.ensure_app("one", "", "", "").unwrap();
+        db.record_app_duration("one", 60, parse_dt("2026-01-05 10:00:00").unwrap()).unwrap();
+        let h = db.health();
+        assert!(h.ok, "detail: {}", h.detail);
+        assert_eq!(h.detail, "ok");
+        assert_eq!(h.counts.apps, 1);
+        assert!(h.counts.days >= 1);
+        assert!(h.counts.hours >= 1);
+        assert_eq!(h.counts.sites, 0);
+        assert_eq!(h.counts.pages, 0);
+    }
+
+    #[test]
+    fn compact_keeps_rows_and_health() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Db::open(&tmp.path().join("data.db")).unwrap();
+        db.ensure_app("a", "", "", "").unwrap();
+        db.record_app_duration("a", 60, parse_dt("2026-01-05 10:00:00").unwrap()).unwrap();
+        db.record_app_duration("a", 120, parse_dt("2026-01-05 11:00:00").unwrap()).unwrap();
+        let before = db.health();
+        let r = db.compact().unwrap();
+        assert!(r.before_bytes > 0);
+        assert!(r.after_bytes > 0);
+        let after = db.health();
+        assert!(after.ok, "detail: {}", after.detail);
+        assert_eq!(after.counts, before.counts);
     }
 
     fn sum(c: &Connection) -> i64 {

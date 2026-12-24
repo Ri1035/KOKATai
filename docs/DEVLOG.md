@@ -2,6 +2,51 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v1.8 — 2026-12-24
+
+### 目标
+
+- 在保留现有备份、导入、导出、清空、诊断能力的前提下，补齐设置页的数据体检、数据库压缩、诊断保存与备份目录入口。
+- 保持本地优先、开源娱乐定位与既有性能/功能：不新增依赖，不改数据库 schema、采集器、WebSocket 协议、扩展协议和 NSIS 安装器；不加入专注会话/番茄钟，不删除任何现有功能。
+
+### 实现
+
+- `crates/tai-core/src/db.rs`：新增 `DbHealth` / `DbCounts` / `DbCompact` 类型及 `DbCounts::read(conn)`；`Db::health()` 执行 `PRAGMA quick_check(1)` 并统计 AppModels / DailyLogModels / HoursLogModels / WebSiteModels / WebBrowseLogModels 数量；`Db::compact()` 持有连接执行 `VACUUM`，返回压缩前后字节数与耗时。新增 `health_reports_ok_and_counts`、`compact_keeps_rows_and_health` 两个单元测试（压缩后记录数与体检结果保持不变）。
+- `app/src-tauri/src/data_health.rs`（新增）：`data_health`、`compact_database` 两个 Tauri 命令通过 `spawn_blocking` 执行，避免阻塞界面；`compact_database` 先 `st.backup.wait_idle()` 等待正在进行的备份/导入结束并在压缩期间阻止新的备份，出错时记录日志并返回带错误码的失败（`err.compact`）。
+- `app/src-tauri/src/backup.rs`：新增 `wait_idle()`（获取 `busy` 锁）；`begin` 使用 `try_lock`，备份/导入运行期间持有 `Running` 忙保护。`app/src-tauri/src/lib.rs` 注册 `data_health` 模块与两个命令。
+- `app/src/lib/api.ts`：新增 `DataHealth`、`CompactResult` 类型以及 `dataHealth()`、`compactDatabase()`、`writeTextFile()` 封装。
+- `app/src/pages/Settings.vue`：设置 › 数据新增「数据体检」行（按需点击检查，显示数据库完好/损坏、五类记录数和数据库大小，失败显示 `detail`）与「压缩数据库」行（备份/导入期间禁用，完成后提示释放空间）；「诊断信息」保留复制并新增「保存为文件」（Tauri dialog 原生保存框，默认写入数据目录下的 `KOKATai-diagnostics-日期.txt`）；配置了备份目录时该行新增「打开」按钮。
+- 中英文 `app/locales/zh-CN.json` / `en.json` 新增 `set.health.*`、`set.compact.*`、`set.diag.save/saveTitle/saved`、`err.compact`，并更新 `set.diag.d`。
+- 版本：`VERSION` `v1.8`、根 `Cargo.toml` workspace `1.8.0`、`app/package.json` 与 `app/package-lock.json` `1.8.0`、`app/src-tauri/tauri.conf.json` `1.8.0`、`extension/chrome/manifest.json` `1.8`。
+- 文档与打包：新增 `docs/plan-v1.8.md`、`docs/screenshot-v1.8.png`；README、CHANGELOG、本日志与设计记录同步；`scripts/package.ps1` 的文档清单加入 `docs/plan-v1.8.md`。
+
+### 构建与测试
+
+- 环境：Windows 11 家庭中文版 26H2 Build 26300.9711（x86_64），WebView2 159.0.4402.78，rustc/cargo 1.100.1，Node 24.13.0；测试使用真实数据目录 `%LOCALAPPDATA%\KOKATai`。
+- `npm run build`（`vue-tsc --noEmit && vite build`）：通过，1164 modules，1.83s；主要产物 `index-DxRSJll1.js`、`Overview-COz9Lpa8.js`、`Chart-DItl7iFL.js`、`echarts-extras-BS57Owg6.js`、`Settings-BUTGWT73.js`。
+- `cargo test --workspace`：410 tai-core + 1 C# 兼容测试，共 411 passed，0 failed，7 ignored（日志 `%TEMP%\kokatai-v18-cargo-tests.log`）。
+- `node --test extension/tests/service-worker.test.mjs`：3 passed，0 failed（日志 `%TEMP%\kokatai-v18-node-tests.log`）。
+- 发布构建（`cargo build --release -p kokatai-app --features custom-protocol`）：通过，4m14s；`target\release\kokatai.exe` 17,065,984 B（最终打包产物见下方安装与发布验证）。
+
+### 运行时与数据验证
+
+- 备份真实数据：`%TEMP%\kokatai-v18-backup`；`data.db` 4,947,968 B，SHA-256 `C9201548E45488F736D20E78A310EE338F06CC0C3EE131A47E048522AB62637C`；`AppConfig.json` SHA-256 `9b905577641d404a547548e25d79a908235f228a35d4ec22fcca62ea4e9c20ae`。压缩前只读检查：`integrity_check=ok`、`quick_check=ok`；AppModels 234、DailyLogModels 2218、HoursLogModels 5421、WebSiteModels 352、WebUrlModels 2648、WebBrowseLogModels 3909。
+- 开发态 v1.8：关闭已安装的 v1.7 后运行 `target\release\kokatai.exe`（PID 18256）；日志 `KOKATai 1.8.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`；既有 4.7 MB 数据库无新表/列；tracker started；WebSocket 仅监听 `127.0.0.1:8908`；扩展 `ego` 重连；自启项在开发态临时指向 target，安装验证时恢复为安装路径。
+- 数据体检/压缩（CDP，`%TEMP%\kokatai-v18-verify.mjs`，1440×900）：设置页「数据体检」点击后显示 `数据库完好 · 234 应用 / 2218 天 / 5424 时段 / 352 网站 / 3912 浏览 · 4.7 MB`，API 返回 `ok`、`detail=ok`、`dbBytes=4947968`；点击「压缩」后 toast `已压缩数据库，节省 120 KB`，数据库 4,947,968 → 4,825,088 B，压缩前后 API 计数相同，`quick_check`/`integrity_check` 仍为 `ok`；检查耗时 3 ms、压缩 4 ms（界面走后台命令，不阻塞）。压缩后只读检查文件 4,825,088 B，计数 234 / 2218 / 5424 / 352 / 2648 / 3912；运行中的采集使时段/浏览计数较压缩前基线增加，属正常新记录。
+- 诊断保存：界面「保存为文件」按钮存在；通过 `write_text_file` 将 30,464 字符的诊断文本写入 `%TEMP%\kokatai-v18-diag.txt` 成功；原生保存对话框由现有 Tauri dialog 插件处理（与分类导出同一插件调用），自动化未点击系统对话框。
+- 备份目录入口：用 `%TEMP%\kokatai-v18-backup-folder` 临时配置 `Backup.Folder` 后，CDP 确认设置页出现 `备份到 …` 行以及「打开」「更改…」按钮；验证后停止进程、恢复原 `AppConfig.json`（SHA-256 核对为 `9b905577...`）并清理临时目录。
+- 截图：`docs\screenshot-v1.8.png`（1440×900，160,486 B，SHA-256 `165e35173b481bee5d722ae86659825609d5a9d81fc7e62b2637ec62c46269fd`），人工查看确认数据体检结果、压缩行与“已压缩数据库，节省 120 KB”提示显示正常。
+- CDP 全程 `errors=[]`、`consoleErrors=[]`。
+
+### 打包、安装与发布验证
+
+- `scripts\package.ps1` 完整构建：`npm ci` 60 packages（19s）→ `npm run build` 通过（1164 modules，2.56s）→ Tauri release（3m59s）→ NSIS；`target\release\kokatai.exe` 17,065,984 B，打包后 SHA-256 `1c5a9953ac40e8407ed0e4074ec05239bca7eeb8977975905bf6c319ddebc6bd`；`dist\KOKATai-v1.8-windows-x64-setup.exe` 5,567,153 B，SHA-256 `35174152228b4cc82344e6165e6273a889d30552ffdf1157f740ef7e6c85fd09`。便携 ZIP 与独立扩展 ZIP 的最终哈希以 `dist\*.sha256` 和 GitHub Release 资产为准（文档重打包后更新）。
+- 静默安装 `dist\KOKATai-v1.8-windows-x64-setup.exe /S`：退出码 0；安装目录为 `%LOCALAPPDATA%\Programs\KOKATai`，安装后 exe 17,065,984 B、ProductVersion 1.8.0、SHA-256 `911d225e80c753e054d3a7f0cd1dd091de06ad9064143884e409779948f49891`（NSIS 写入 bundle 元数据后哈希与便携 exe 不同）；`extension\chrome\manifest.json` 版本 1.8，`扩展安装说明.md` 与 `uninstall.exe` 存在；`AppConfig.json` 保持原 SHA-256 `9b905577641d404a547548e25d79a908235f228a35d4ec22fcca62ea4e9c20ae`，数据库仍为 4,825,088 B。
+- 启动安装态（PID 58144，`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223`）：窗口标题 KOKATai，工作集约 38.2 MB，响应正常；日志 `KOKATai 1.8.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`，既有 4.6 MB 数据库无新表/列，tracker started，WebSocket 仅 `127.0.0.1:8908`，浏览器扩展 `ego` 重连；启动时程序将 `HKCU\...\Run\KOKATai` 修正为 `"C:\Users\KOKA\AppData\Local\Programs\KOKATai\kokatai.exe" --selfStart`。
+- 安装态 CDP（`%TEMP%\kokatai-v18-install-verify.mjs`）：`app_info.version=1.8.0`；设置 › 数据体检返回 `ok`，界面显示 `数据库完好 · 234 应用 / 2218 天 / 5424 时段 / 352 网站 / 3912 浏览 · 4.6 MB`，与 API 计数一致；数据体检/压缩/诊断保存按钮齐全；无运行时/控制台错误，输出 `v1.8 installed UI verification OK`。
+- 安装后只读 SQLite 检查：`integrity_check=ok`、`quick_check(1)=ok`；文件 4,825,088 B；AppModels 234、DailyLogModels 2218、HoursLogModels 5424、WebSiteModels 352、WebUrlModels 2648、WebBrowseLogModels 3912。随后安装态默认卸载 `/S` 实测：程序目录与 Run 值被移除，历史数据与配置保留（`data.db` 4,845,568 B，`integrity_check=ok`），进程优雅退出；再静默重装并启动（PID 48304，工作集约 35.7 MB，Run 值指向安装路径，WS 仅 `127.0.0.1:8908`，扩展 `ego` 重连）。本次未改安装器钩子，`/DELETEAPPDATA` 沿用 v1.6 已验证行为，未重复执行。
+- 发布：提交、标签 `v1.8`、`main` 推送与 GitHub Release 上传在最终重打包文档后完成；产物 SHA-256 以 Release 发布页与 `.sha256` 文件为准。保持开源娱乐定位，不发布应用商店。
+
 ## v1.7 — 2026-12-24
 
 ### 目标

@@ -14,7 +14,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { langs, t, tn } from "../i18n";
 import T from "../i18n/T";
 import { dateText } from "../i18n/fmt";
-import { api, type AppInfo, type CategoryImport, type Config } from "../lib/api";
+import { api, type AppInfo, type CategoryImport, type Config, type DataHealth } from "../lib/api";
 import { state, fail, loadCategories, saveConfig, setLive, SYSTEM_FONT, toast } from "../lib/store";
 import { confirm, copyText } from "../lib/ui";
 import { openLegacyImport } from "../lib/legacy";
@@ -506,6 +506,7 @@ function openLogDir() {
   if (logDir.value) api.openPath(logDir.value).catch(fail);
 }
 const copyingDiag = ref(false);
+const savingDiag = ref(false);
 async function copyDiagnostics() {
   copyingDiag.value = true;
   try {
@@ -517,7 +518,76 @@ async function copyDiagnostics() {
     copyingDiag.value = false;
   }
 }
+async function saveDiagnostics() {
+  if (savingDiag.value) return;
+  let path: string | null = null;
+  try {
+    const base = info.value?.dataDir.replace(/[\\/]+$/, "");
+    path = await save({
+      title: t("set.diag.saveTitle"),
+      defaultPath: base ? `${base}\\KOKATai-diagnostics-${ymd(today())}.txt` : `KOKATai-diagnostics-${ymd(today())}.txt`,
+      filters: [{ name: "TXT", extensions: ["txt"] }],
+    });
+  } catch (e) {
+    fail(e);
+    return;
+  }
+  if (typeof path !== "string") return;
+  savingDiag.value = true;
+  try {
+    await api.writeTextFile(path, await api.diagnosticsText());
+    toast(t("set.diag.saved"));
+  } catch (e) {
+    fail(e);
+  } finally {
+    savingDiag.value = false;
+  }
+}
 const openUrl = (u: string) => api.openUrl(u).catch(fail);
+
+// ------------------------------------------------------------------ 数据体检与压缩
+const health = ref<DataHealth | null>(null);
+const healthBusy = ref(false);
+const compacting = ref(false);
+const healthBad = computed(() => health.value !== null && !health.value.ok);
+const healthText = computed(() => {
+  if (healthBusy.value) return t("set.health.checking");
+  const h = health.value;
+  if (!h) return t("set.health.d");
+  if (!h.ok) return t("set.health.bad", { detail: h.detail });
+  return t("set.health.ok", {
+    apps: h.apps,
+    days: h.days,
+    hours: h.hours,
+    sites: h.sites,
+    pages: h.pages,
+    size: fileSize(h.dbBytes),
+  });
+});
+async function checkHealth() {
+  if (healthBusy.value) return;
+  healthBusy.value = true;
+  try {
+    health.value = await api.dataHealth();
+  } catch (e) {
+    fail(e);
+  } finally {
+    healthBusy.value = false;
+  }
+}
+async function compactDatabase() {
+  if (compacting.value) return;
+  compacting.value = true;
+  try {
+    const r = await api.compactDatabase();
+    if (health.value) health.value = { ...health.value, dbBytes: r.afterBytes };
+    toast(t("set.compact.done", { size: fileSize(r.savedBytes) }));
+  } catch (e) {
+    fail(e);
+  } finally {
+    compacting.value = false;
+  }
+}
 
 // ------------------------------------------------------------------ 自动备份 (#221)
 const backingUp = ref(false);
@@ -538,6 +608,9 @@ async function setBackup(on: boolean) {
   const b = cfg.value!.Backup;
   if (on && !b.Folder && !(await pickBackupFolder())) return;
   b.IsEnabled = on;
+}
+function openBackupFolder() {
+  if (cfg.value?.Backup.Folder) api.openPath(cfg.value.Backup.Folder).catch(fail);
 }
 async function backupNow() {
   if (!cfg.value!.Backup.Folder && !(await pickBackupFolder())) return;
@@ -1065,6 +1138,25 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
               <Button size="sm" variant="destructive" icon="trash" :loading="clearingTitles" @click="clearTitles">{{ t("common.clear") }}</Button>
             </template>
           </SettingRow>
+          <SettingRow icon="shield" :label="t('set.health')" :keywords="t('set.health.kw')">
+            <template #description>
+              <span class="tnum" :class="{ bad: healthBad }">{{ healthText }}</span>
+            </template>
+            <template #control>
+              <Button size="sm" icon="shield" :loading="healthBusy" :disabled="compacting" @click="checkHealth">{{ t("set.health.check") }}</Button>
+            </template>
+          </SettingRow>
+          <SettingRow icon="database" :label="t('set.compact')" :description="t('set.compact.d')" :keywords="t('set.compact.kw')">
+            <template #control>
+              <Button
+                size="sm"
+                icon="database"
+                :loading="compacting"
+                :disabled="healthBusy || backingUp || !!state.backup?.running"
+                @click="compactDatabase"
+              >{{ t("set.compact.run") }}</Button>
+            </template>
+          </SettingRow>
           <SettingRow icon="history" :label="t('set.backup')" :keywords="t('set.backup.kw')">
             <template #description>
               <span class="tnum" :class="{ bad: backupInfo.bad }">{{ backupInfo.text }}</span>
@@ -1079,7 +1171,10 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
               <span class="mono path ellipsis" :title="cfg.Backup.Folder">{{ cfg.Backup.Folder }}</span>
             </template>
             <template #control>
-              <Button size="sm" @click="pickBackupFolder">{{ t("set.backup.change") }}</Button>
+              <div class="ext-actions">
+                <Button size="sm" icon="folderopen" @click="openBackupFolder">{{ t("common.open") }}</Button>
+                <Button size="sm" @click="pickBackupFolder">{{ t("set.backup.change") }}</Button>
+              </div>
             </template>
           </SettingRow>
           <SettingRow
@@ -1151,7 +1246,10 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
           </SettingRow>
           <SettingRow icon="copy" :label="t('set.diag')" :description="t('set.diag.d')" :keywords="t('set.diag.kw')">
             <template #control>
-              <Button size="sm" icon="copy" :disabled="copyingDiag" @click="copyDiagnostics">{{ t("set.diag.copy") }}</Button>
+              <div class="ext-actions">
+                <Button size="sm" icon="copy" :disabled="copyingDiag || savingDiag" @click="copyDiagnostics">{{ t("set.diag.copy") }}</Button>
+                <Button size="sm" icon="file" :loading="savingDiag" :disabled="copyingDiag" @click="saveDiagnostics">{{ t("set.diag.save") }}</Button>
+              </div>
             </template>
           </SettingRow>
           <SettingRow icon="power" tone="danger" :label="t('set.quit')" :description="t('set.quit.d')" :keywords="t('set.quit.kw')">

@@ -55,6 +55,12 @@ impl Job {
         }
     }
 
+    /// Wait for a running backup or import to finish, without stopping one, and keep new backups from starting
+    /// while the guard lives. Used by database maintenance that must not overlap a snapshot.
+    pub fn wait_idle(&self) -> MutexGuard<'_, ()> {
+        self.busy.lock()
+    }
+
     /// Tai is closing: stop a running backup and start no other.
     pub fn close(&self) {
         *self.poke.lock() = None;

@@ -1,22 +1,18 @@
 <script setup lang="ts">
-// Tai brand mark, the "打点纸带" (ticker tape) logo from design/logo/mark.svg.
-// Like a ticker timer in a physics lab: it punches one dot on the tape per tick, and the red head is the
-// moment being recorded now. One master drawing is scaled to every size (app icon, favicon, UI); there are
-// no simplified small-size variants. Gradient ids get a per-instance prefix, so several marks on one page
-// don't share gradients.
+// KOKATai brand mark: the cat-and-hourglass illustration from design/logo/mark.svg.
+// mark-paused.svg is the pre-desaturated copy used while tracking is paused.
+// One master drawing is scaled to every UI size; the app icon, favicon and extension icons
+// are rendered from the same artwork.
 import { computed } from "vue";
 import raw from "../../design/logo/mark.svg?raw";
 import rawPaused from "../../design/logo/mark-paused.svg?raw";
 
 const props = withDefaults(defineProps<{ size?: number; paused?: boolean }>(), { size: 24, paused: false });
 
-const uid = `lm-${Math.random().toString(36).slice(2, 7)}-`;
-
 const html = computed(() =>
   (props.paused ? rawPaused : raw)
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<title>[\s\S]*?<\/title>/, "")
-    .replace(/tt-/g, uid)
     .replace("<svg ", `<svg width="${props.size}" height="${props.size}" aria-hidden="true" `),
 );
 </script>

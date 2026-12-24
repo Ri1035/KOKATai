@@ -2,6 +2,36 @@
 
 版本规则：`VERSION` 采用 `v主版本.次版本`（如 v1.0、v1.1），次版本逢 10 进 1（v1.9 之后为 v2.0），不出现三段式版本号。
 
+## v1.3 — 2026-12-24
+
+品牌图标替换、README 改版与下一轮优化调研。
+
+### 新增与变更
+
+- 使用新的猫与沙漏插画母版替换全部应用图标：`app/design/logo/mark.svg`、`mark-paused.svg`、`app/public/favicon.svg`、`logo.png`、`default-icon.png`、Tauri `32x32.png`、`128x128.png`、`128x128@2x.png`、`icon.png`、`icon.ico`（11 个尺寸帧），以及扩展的 `icon48.png`、`icon128.png`、`socket-active.png`、`socket-inactive.png`。
+- `LogoMark.vue` 更新图标说明并移除旧的渐变 id 前缀替换逻辑；界面顶栏、设置页等处的 Logo 直接使用新母版，暂停状态使用预去色版本。
+- 新增竞品调研文档 `docs/research-v1.3.md`：覆盖 ActivityWatch、ManicTime、RescueTime、Toggl、Clockify、Super Productivity、Timing，整理对 KOKATai 的借鉴与取舍。
+- 新增概览页简化方案 `docs/overview-plan-v1.3.md`：提出“结论优先”的首屏布局、卡片处置表、分阶段实施与验收标准；本轮不修改概览代码，等待确认。
+- README 重新排版：新增图标、徽章、截图、功能表、数据与隐私表、目录结构与文档导航；打包脚本同时收录调研、概览方案与设计记录文档。
+- 版本更新为 `v1.3` / 内部 `1.3.0`，扩展版本 `1.3`。
+
+### 验证摘要
+
+- `cargo test --workspace`：409 passed，0 failed，7 ignored。
+- `node --test extension\tests\service-worker.test.mjs`：3 passed，0 failed。
+- `npm ci`（60 packages）与 `npm run build` 通过；Release 构建通过（2m56s），产物 16,990,208 字节，SHA-256 `b2fb93f60ef01cfa84cc9da1bbc06eaa8f4b0dbc4497a977da17d25a1b4ff7a7`。
+- 实机启动 v1.3：日志 `KOKATai 1.3.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`；数据库 4.7 MB，无新增表/列；tracker 启动；WebSocket 仅监听 `127.0.0.1:8908`；从 exe 提取的 32×32 图标确认为新图案。
+- 新截图 `docs/screenshot-v1.3.png`（1642×1093，222,030 字节）确认顶栏 Logo 已替换。
+- Windows PowerShell 5.1 下打包与解压安装验证通过；安装目录 exe 与包内 exe 哈希一致，Run 项指向安装目录，WebSocket 仅监听回环地址，日志确认 v1.3.0 启动且无数据库结构变更。
+- 发布包 SHA-256 见发布页与 `.sha256` 校验文件；详细安装与发布记录见 `docs/DEVLOG.md`。
+
+### 已知限制
+
+- 概览页仍是原布局；简化方案只完成文档，未进入界面实现。
+- 浏览器扩展需要手动“重新加载”才能看到新图标；Windows 可能缓存旧任务栏/快捷方式图标，重新登录或清理图标缓存后更新。
+- 历史截图 `screenshot-v1.0/1.1/1.2.png` 保留为版本记录，仍显示旧图标。
+- 发布包仍未签名；WebView2 Runtime 依赖系统已有版本。
+
 ## v1.2 — 2026-12-24
 
 可靠退出与断线续传。

@@ -2,6 +2,65 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v1.3 — 2026-12-24
+
+### 目标
+
+- 替换用户提供的猫与沙漏插画为软件图标，覆盖应用内 Logo、favicon、Windows 可执行文件图标、Tauri 窗口/托盘资源与浏览器扩展图标。
+- 调研同类自动时间追踪产品，输出竞品调研和概览页简化方案；概览代码本轮不改。
+- 重排 README，使安装、隐私、迁移和开发入口更清楚。
+
+### 实现
+
+- 图标母版：由 `C:\Users\KOKA\Downloads\1035tai.svg` 派生 1120×1120 viewBox（四周留白 48 单位，避免 Windows 图标贴边），用无头 Chrome 以透明背景渲染为 1024×1024 PNG，再用 Pillow LANCZOS 缩放。`mark-paused.svg` 与 `socket-inactive.png` 用同图案灰度化。
+- 替换文件：`app/design/logo/mark.svg`、`mark-paused.svg`、`app/public/favicon.svg`、`logo.png`（256）、`default-icon.png`（32）、`app/src-tauri/icons/32x32.png`、`128x128.png`、`128x128@2x.png`（256）、`icon.png`（512）、`icon.ico`（16/20/24/30/32/36/40/48/64/128/256 共 11 帧）、`extension/chrome/icon48.png`、`icon128.png`、`icons/socket-active.png`、`icons/socket-inactive.png`。
+- `app/src/components/LogoMark.vue`：更新注释为新图标说明，移除旧 `tt-` id 前缀逻辑（新 SVG 无渐变 id）；其余尺寸注入与 `v-html` 逻辑不变。
+- 文档：新增 `docs/research-v1.3.md`（7 个产品的官方功能调研与优先级建议）和 `docs/overview-plan-v1.3.md`（方案 A 推荐布局、卡片处置表、阶段与验收）；README 改版；`scripts/package.ps1` 收录两份新文档和 `KOKATai-重写方案.md`。
+- 版本：`VERSION` v1.3；工作区 `1.3.0`；`app/package.json`、`package-lock.json`、`tauri.conf.json` 1.3.0；扩展 manifest 1.3；`Cargo.lock` 随构建更新。
+- 截图：用真实数据启动 v1.3，以 PrintWindow 截取 `docs/screenshot-v1.3.png`（1642×1093，222,030 字节），确认顶栏新 Logo 显示正常。
+
+### 验证环境
+
+- Windows 11 家庭中文版 Build 26300，2560×1600 @150%。
+- rustc / cargo 1.100.1，Node 24.13.0，Python 3.13.2（Pillow）。
+- 真实数据目录：`C:\Users\KOKA\AppData\Local\KOKATai\Data\data.db`（约 4.7 MB）。
+
+### 构建与测试
+
+- `npm ci --no-audit --no-fund`：60 packages，8 秒；`npm run build`：1161 modules，1.21 秒。
+- `cargo build --release -p kokatai-app --features custom-protocol`：2m56s，产物 16,990,208 字节，SHA-256 `b2fb93f60ef01cfa84cc9da1bbc06eaa8f4b0dbc4497a977da17d25a1b4ff7a7`。
+- `cargo test --workspace`：tai-core 408 passed + C# 兼容性测试 1 passed，共 409 passed，0 failed，7 ignored。
+- `node --test extension\tests\service-worker.test.mjs`：3 passed，0 failed。
+- 图标校验：Pillow 读取全部 PNG/ICO 尺寸与帧数正确；Windows PowerShell 5.1 `ExtractAssociatedIcon` 从 `target\release\kokatai.exe` 提取的 32×32 图标为新猫与沙漏图案。
+
+### 运行时验证
+
+- 启动 v1.3（真实数据）：日志 `KOKATai 1.3.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`；数据库 existing 4.7 MB，schema 无新表/列；`tracker started`；`websocket server listening on 127.0.0.1:8908`；进程工作集约 42.7 MB。
+- 启动时应用把 HKCU Run 同步到 `target\release\kokatai.exe`（验证用临时路径），最终由安装脚本部署到 `%LOCALAPPDATA%\Programs\KOKATai` 并恢复。
+- 概览布局、数据与功能未改动；只替换品牌图标与文档。
+
+### 打包与安装验证
+
+- Windows PowerShell 5.1 下执行 `scripts\package.ps1 -SkipBuild`。首次执行因脚本按 ASCII 读取、直接写中文文件名而找不到设计记录，改为用 `KOKATai-*.md` 模式发现后通过；版本一致性检查（VERSION、扩展 manifest、package.json、tauri.conf.json、Cargo workspace）全部通过。
+- 发布包 `dist\KOKATai-v1.3-windows-x64.zip` 包含 `kokatai.exe`、`install.ps1`、README、CHANGELOG、LICENSE、VERSION、设计记录、`docs/DEVLOG.md`、`docs/research-v1.3.md`、`docs/overview-plan-v1.3.md`、`docs/screenshot-v1.3.png` 与扩展目录；同时生成 `.sha256`。
+- 解压最终发布包后以 Windows PowerShell 5.1 执行 `install.ps1`，退出码 0；安装目录 `%LOCALAPPDATA%\Programs\KOKATai` 内 exe 与压缩包内 exe 的 SHA-256 均为 `b2fb93f60ef01cfa84cc9da1bbc06eaa8f4b0dbc4497a977da17d25a1b4ff7a7`。
+- 安装后 HKCU Run `KOKATai` = `"C:\Users\KOKA\AppData\Local\Programs\KOKATai\kokatai.exe" --selfStart`；日志显示 `KOKATai 1.3.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`、`tracker started`、`websocket server listening on 127.0.0.1:8908`、`autostart: setting true, system entry consistent`；进程路径为安装目录，WebSocket 仅监听回环地址。
+- 安装目录扩展 manifest 版本为 1.3；安装目录 docs 中包含调研、概览方案、DEVLOG 与 v1.3 截图；数据库 4.7 MB，打开时无新增表/列。
+
+### 发布信息
+
+- 仓库：https://github.com/Ri1035/KOKATai
+- 版本：v1.3（2026-12-24），标签 `v1.3`
+- 发布说明：https://github.com/Ri1035/KOKATai/releases/tag/v1.3
+- 发布包：`dist\KOKATai-v1.3-windows-x64.zip` 与 `.sha256`（SHA-256 见发布页与校验文件）
+
+### 已知限制
+
+- 概览简化方案尚未实施；本轮不改概览界面。
+- 扩展需在浏览器中手动重新加载才能显示新图标。
+- Windows 图标缓存可能导致任务栏/快捷方式短暂显示旧图标。
+- 历史版本截图保留旧图标。
+
 ## v1.2 — 2026-12-24
 
 ### 目标

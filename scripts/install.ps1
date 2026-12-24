@@ -7,6 +7,28 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Stop-Kokatai {
+    $running = @(Get-Process -Name kokatai -ErrorAction SilentlyContinue)
+    if ($running.Count -gt 0) {
+        $exe = $null
+        foreach ($p in $running) {
+            if ($p.Path) { $exe = $p.Path; break }
+        }
+        if ($exe -and (Test-Path -LiteralPath $exe)) {
+            # v1.2 and newer exit cleanly; older builds ignore --quit and are stopped below.
+            Start-Process -FilePath $exe -ArgumentList '--quit' -WindowStyle Hidden -ErrorAction SilentlyContinue
+            for ($i = 0; $i -lt 25; $i++) {
+                Start-Sleep -Milliseconds 200
+                if (-not (Get-Process -Name kokatai -ErrorAction SilentlyContinue)) { break }
+            }
+        }
+        Get-Process -Name kokatai -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 400
+    }
+    # KOKATai 1.0 used a separate background service.
+    Get-Process -Name kokataid -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
 if (-not $Source) {
     if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'kokatai.exe')) {
         $Source = $PSScriptRoot
@@ -22,9 +44,8 @@ if (-not (Test-Path -LiteralPath $sourceExe)) {
     throw "Missing file: kokatai.exe (source: $Source)"
 }
 
-# Stop the app and any KOKATai 1.0 background service before replacing files.
-Get-Process -Name kokatai, kokataid -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 1000
+# Stop the app cleanly when possible, then force-stop leftovers before replacing files.
+Stop-Kokatai
 
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 

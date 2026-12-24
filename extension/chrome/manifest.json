@@ -2,7 +2,7 @@
   "name": "KOKATai",
   "description": "__MSG_extDescription__",
   "default_locale": "en",
-  "version": "1.1",
+  "version": "1.2",
   "icons": {
     "48": "icon48.png",
     "128": "icon128.png"
@@ -17,6 +17,8 @@
     "type": "module"
   },
   "permissions": [
-    "tabs"
+    "tabs",
+    "storage",
+    "alarms"
   ]
 }

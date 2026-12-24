@@ -6,6 +6,26 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
 
+function Stop-Kokatai {
+    $running = @(Get-Process -Name kokatai -ErrorAction SilentlyContinue)
+    if ($running.Count -gt 0) {
+        $exe = $null
+        foreach ($p in $running) {
+            if ($p.Path) { $exe = $p.Path; break }
+        }
+        if ($exe -and (Test-Path -LiteralPath $exe)) {
+            # v1.2 and newer exit cleanly; older builds ignore --quit and are stopped below.
+            Start-Process -FilePath $exe -ArgumentList '--quit' -WindowStyle Hidden -ErrorAction SilentlyContinue
+            for ($i = 0; $i -lt 25; $i++) {
+                Start-Sleep -Milliseconds 200
+                if (-not (Get-Process -Name kokatai -ErrorAction SilentlyContinue)) { break }
+            }
+        }
+        Get-Process -Name kokatai -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 400
+    }
+}
+
 $version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
 if ($version -notmatch '^v[1-9]\d*\.[0-9]$') {
     throw "VERSION must be v<major>.<minor> with one minor digit; got: $version"
@@ -57,8 +77,7 @@ if (-not $SkipBuild) {
     if (-not $cargo) { throw 'cargo not found; install Rust 1.85+ or add cargo to PATH' }
 
     # The running app locks target\release\kokatai.exe on Windows.
-    Get-Process -Name kokatai -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Milliseconds 800
+    Stop-Kokatai
 
     # custom-protocol embeds app\dist into the executable for a standalone release build.
     & $cargo build --release -p kokatai-app --features custom-protocol

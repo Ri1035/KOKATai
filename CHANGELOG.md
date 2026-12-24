@@ -2,6 +2,35 @@
 
 版本规则：`VERSION` 采用 `v主版本.次版本`（如 v1.0、v1.1），次版本逢 10 进 1（v1.9 之后为 v2.0），不出现三段式版本号。
 
+## v1.2 — 2026-12-24
+
+可靠退出与断线续传。
+
+### 新增与变更
+
+- 桌面端新增 `kokatai.exe --quit`：已运行时通知主实例保存状态、停止采集、停止 WebSocket 并正常退出；没有运行实例时直接以退出码 0 结束，不启动界面、不写入运行标记。单实例插件在收到 `--quit` 时调用 `app.exit(0)`，不再显示窗口。
+- 安装与打包脚本新增 `Stop-Kokatai`：先请求优雅退出并等待，超时后再强制结束残留的 `kokatai.exe`，随后清理旧版 `kokataid.exe`。
+- 浏览器扩展升级到 1.2：断线时未能发送的记录保存在 `chrome.storage.local`，最多 500 条；service worker 重启后恢复队列，重连后按 FIFO 补发。新增 `storage`、`alarms` 权限。
+- 扩展连接逻辑加固：连接中/已连接状态防重入，旧 socket 回调不再影响新连接；keepalive 只保留一个定时器；断线 5 次后暂停页面计时并每分钟重试；`chrome.alarms` 在 worker 被回收后仍能唤醒重连。
+- 版本更新为 `v1.2` / 内部 `1.2.0`；扩展版本 `1.2`。新增扩展自动化测试 `extension/tests/service-worker.test.mjs`。
+- README、界面截图与开发记录更新到 v1.2。
+
+### 验证摘要
+
+- `cargo test --workspace`：409 passed，0 failed，7 ignored。
+- `node --test extension\tests\service-worker.test.mjs`：3 passed，0 failed。
+- 前端 `npm run build`、`cargo check -p kokatai-app`、Release 构建通过。
+- 实机验证：`--quit` 关闭运行中的 v1.2 后日志记录 `quit requested by a second instance`、`tracker stopped`、`KOKATai exited`，无残留进程；无实例时 `--quit` 退出码 0；随后重启不再出现 `previous run did not exit cleanly` 警告。
+- Windows PowerShell 5.1 下打包与安装脚本验证通过；安装目录 exe 与发布包内 exe 的 SHA-256 一致，Run 项指向安装目录，WebSocket 仅监听 `127.0.0.1:8908`，数据库完整性检查通过。
+- 详细命令、耗时与安装验证见 `docs/DEVLOG.md`。
+
+### 已知限制
+
+- 待补发队列保存在浏览器本地，协议没有服务端确认与去重；断线瞬间正在发送缓冲中的记录仍可能缺失。
+- 扩展更新后需要在浏览器扩展页手动“重新加载”；旧版 1.1 扩展可以继续连接，但不具备持久队列。
+- 第二个实例在转发 `--quit` 之前仍会写启动日志并打开数据库，然后由单实例插件退出；该日志属于正常现象。
+- 发布包未签名，WebView2 Runtime 依赖系统已有版本。
+
 ## v1.1 — 2026-12-24
 
 桌面端整体切换为 Tai 2.5.0 的完整应用壳（Rust + Tauri 2 + Vue 3），替代 v1.0 的 egui 界面与独立守护进程。

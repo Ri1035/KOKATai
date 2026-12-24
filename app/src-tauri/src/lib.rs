@@ -44,6 +44,8 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 pub const SELF_START_ARG: &str = "--selfStart";
+/// Ask the running instance to shut down cleanly. A second instance passes this argument to the first one.
+pub const QUIT_ARG: &str = "--quit";
 
 pub struct AppState {
     pub shared: Arc<Shared>,
@@ -448,7 +450,14 @@ pub fn run() {
     let icon_root = root.clone();
 
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if args.iter().any(|arg| arg.as_str() == QUIT_ARG) {
+                log::info!("quit requested by a second instance");
+                app.exit(0);
+            } else {
+                show_main_window(app);
+            }
+        }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![SELF_START_ARG])))
         .plugin(tauri_plugin_dialog::init())
         .register_uri_scheme_protocol("taiicon", move |_ctx, req| icon_protocol(&icon_root, &req))
@@ -467,6 +476,12 @@ pub fn run() {
         })
         .setup(move |app| {
             let handle = app.handle().clone();
+            // With no running instance a bare `--quit` must not start the app or leave a running marker behind.
+            if std::env::args().any(|arg| arg == QUIT_ARG) {
+                log::info!("quit requested with no running instance");
+                handle.exit(0);
+                return Ok(());
+            }
             // Here and not earlier: a second instance has already exited, it must not touch the marker.
             diagnostics::mark_running(&handle);
 

@@ -2,6 +2,68 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v1.2 — 2026-12-24
+
+### 目标
+
+- 解决 v1.1 的退出与数据续传问题：强制结束进程会留下未清理的运行标记，浏览器扩展在 service worker 被回收或断线期间会丢失待上报记录。
+- 保持单文件桌面端、回环 WebSocket 与历史数据兼容，不引入新的外部依赖。
+
+### 实现
+
+- `app/src-tauri/src/lib.rs`：新增 `QUIT_ARG = "--quit"`。单实例插件回调检测到该参数时记录 `quit requested by a second instance` 并调用 `app.exit(0)`；没有运行实例时在 setup 阶段检测该参数，记录 `quit requested with no running instance` 后退出，且在 `mark_running` 之前返回。
+- `scripts/install.ps1`、`scripts/package.ps1`：新增 `Stop-Kokatai`，先以 `--quit` 请求退出并等待最多约 5 秒，再强制结束残留进程，保留对旧版 `kokataid.exe` 的清理。脚本保持纯 ASCII，兼容 Windows PowerShell 5.1。
+- `extension/chrome/service-worker.js`：重写连接与队列逻辑。队列键 `kokatai.pending`，最多 500 条，写入 `chrome.storage.local`；断线时保留记录，重连后 FIFO 补发；连接中/已连接防重入；旧 socket 的 close/message 回调先校验实例；keepalive 只保留一个定时器；断线 5 次后暂停页面计时并启动单次重连定时器；`chrome.alarms` 每分钟唤醒断开的 worker 重连；启动时加载队列。
+- `extension/chrome/manifest.json`：版本 1.2，权限增加 `storage`、`alarms`，仍只申请 `tabs` 用于读取活动标签。
+- 新增 `extension/tests/service-worker.test.mjs`：Node VM 模拟 chrome、WebSocket、storage 与定时器，覆盖断线排队后补发、worker 重启后恢复队列、alarm 唤醒重连 3 个场景。
+- 版本同步：`VERSION` v1.2，工作区与 `app/package.json`/`tauri.conf.json` 1.2.0，扩展 1.2；`README.md`、`CHANGELOG.md`、本文件、方案文档与 `docs/screenshot-v1.2.png` 更新。
+- 截图：以真实历史数据启动 v1.2，用 PrintWindow 截取 `docs/screenshot-v1.2.png`（1642×1093，215,494 字节），确认界面渲染正常。
+
+### 验证环境
+
+- Windows 11 家庭中文版 Build 26300，2560×1600 @150%。
+- rustc / cargo 1.100.1（`C:\Users\KOKA\.cargo\bin\cargo.exe`），Node 24.13.0，Python 3.13.2（截图脚本）。
+- 真实数据目录：`C:\Users\KOKA\AppData\Local\KOKATai\Data\data.db`（约 4.7 MB，来自旧版 Tai 迁移）。
+
+### 构建与测试
+
+- `node --test extension\tests\service-worker.test.mjs`：3 passed，0 failed，0 skipped，耗时约 0.4 秒。
+- `npm run build`：通过，Vite 构建 1161 modules。
+- `cargo check -p kokatai-app`：通过。
+- `cargo build --release -p kokatai-app --features custom-protocol`：通过（3m04s），产物 `target\release\kokatai.exe`。
+- `cargo test --workspace`：408 个 tai-core 库测试 + 1 个 C# 兼容性测试通过，共 409 passed，0 failed，7 ignored。
+
+### 运行时验证
+
+- 启动 v1.2（真实数据）：日志 `KOKATai 1.2.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`；数据库 4.7 MB 无新增表/列；`tracker started`；`websocket server listening on 127.0.0.1:8908`。
+- 优雅退出：对运行中的实例执行 `kokatai.exe --quit`，第二进程退出码 0、耗时 208 ms；主实例日志依次出现 `quit requested by a second instance`、`websocket server on port 8908 stopped (1 client(s) were connected)`、`tracker stopped`、`KOKATai exited`；无残留进程。
+- 无实例 `--quit`：退出码 0、耗时 840 ms；日志 `quit requested with no running instance`、`KOKATai exited`；无残留进程。
+- 干净重启：再次启动后日志没有 `previous run did not exit cleanly` 警告；随后再次用 `--quit` 关闭。
+- 注意：验证时直接启动 `target\release\kokatai.exe`，应用自启同步会把 HKCU Run 临时指向该路径；最终由发布包 `install.ps1` 安装到 `%LOCALAPPDATA%\Programs\KOKATai` 后恢复。
+
+### 打包与安装验证
+
+- 打包：在 Windows PowerShell 5.1 下执行 `scripts\package.ps1`，退出码 0。版本一致性校验通过；`npm ci` 安装 60 packages（9s）；`npm run build` 构建 1161 modules；release 构建耗时 2m19s；产出 `dist\KOKATai-v1.2-windows-x64.zip` 与 `.sha256`。
+- 安装：将发布 zip 解压到临时目录，以 Windows PowerShell 5.1 执行 `install.ps1`，退出码 0。单个 `kokatai.exe`（16,928,256 字节，SHA-256 `40988608d13053d07cacf0fa58bac1aa48ab2ffb0a732975101d34839a7df642`）复制到 `%LOCALAPPDATA%\Programs\KOKATai`，与压缩包内 exe 哈希一致；安装目录扩展 manifest 版本为 1.2。
+- 安装后自启项：HKCU Run `KOKATai` = `"C:\Users\KOKA\AppData\Local\Programs\KOKATai\kokatai.exe" --selfStart`；应用日志显示 `autostart: setting true, system entry consistent`，不再指向 `target\release` 路径。
+- 安装后实机运行：进程路径为安装目录，工作集约 41 MB；`Get-NetTCPConnection` 仅显示 `127.0.0.1:8908`；日志出现 `KOKATai 1.2.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`、`tracker started`、`websocket server listening on 127.0.0.1:8908`；旧版 1.1 扩展 `ego` 仍可连接并收到 `sleep` 同步。
+- 数据库：真实库 4.7 MB，打开时无新增表/列；`PRAGMA integrity_check` 返回 `ok`；当时记录数为 AppModels 234、DailyLogModels 2213、HoursLogModels 5380、WebSiteModels 352、WebUrlModels 2642、WebBrowseLogModels 3892。
+- 安装目录 `--quit` 验证：退出码 0、无残留进程；随后重新启动，日志没有 `previous run did not exit cleanly` 警告，自启项仍指向安装目录，WebSocket 仍仅监听回环地址。
+
+### 发布信息
+
+- 仓库：https://github.com/Ri1035/KOKATai
+- 版本：v1.2（2026-12-24），标签 `v1.2`
+- 发布包：`dist\KOKATai-v1.2-windows-x64.zip` 与 `.sha256`
+- 发布说明：https://github.com/Ri1035/KOKATai/releases/tag/v1.2
+
+### 已知限制
+
+- 扩展队列没有服务端 ACK/去重，断线瞬间正在发送缓冲中的记录仍可能缺失。
+- 扩展更新后需要手动重新加载；旧版 1.1 扩展没有持久队列。
+- 第二实例在转发 `--quit` 前仍会写启动日志并打开数据库，随后退出；不影响主实例状态。
+- 发布包未签名，WebView2 Runtime 依赖系统已有版本。
+
 ## v1.1 — 2026-12-24
 
 ### 目标与路线调整

@@ -66,7 +66,7 @@
 - README 重排为徽章 + 快速导航 + 下载按钮 + 折叠详情，修正「安装包附带 README」为实际随包内容（`extension\chrome` 与 `扩展安装说明.md`），截图说明改为「设置 › 数据」；保留 v1.9 为 1.x 功能冻结收官版的定位。
 - `scripts/perf-cdp.mjs`：`--runs` 必须为正整数，`--port` 必须为 1–65535 的整数，非法参数立即退出；`node --check` 通过，`--runs 0`、`--runs 1.5`、`--port 0`、`--port 70000` 均返回退出码 1。
 - 复审后运行 `scripts\verify.ps1`：`[verify] ALL CHECKS PASSED`（版本、locale、前端构建、411 Rust+1 C# 测试、3 扩展 Node 测试）；本机安装版 `kokatai.exe` 17,067,008 B、ProductVersion 1.9.0、SHA-256 `fac550ceb1144e316ae6db6d36dcfdb1820655f5ea5a1dd8e3821ef02de4026d`，进程 PID 23976，仅监听 `127.0.0.1:8908`，扩展 1.9，自启项指向安装路径，数据文件 4,870,144 B。
-- 复审仅改 README、开发脚本与文档，应用/安装器产物不变；重新执行 `scripts\package.ps1 -SkipBuild` 更新便携 ZIP 内文档后，只更新 GitHub Release 中便携 ZIP 及其 `.sha256` 与说明，setup/扩展 ZIP 保持原哈希。
+- 复审仅改 README、开发脚本与文档，应用/安装器产物不变；重新执行 `scripts\package.ps1 -SkipBuild` 更新便携 ZIP 内文档后，便携 ZIP 与重新打包的扩展 ZIP 哈希均更新，GitHub Release 中替换这两组 ZIP 与 `.sha256` 并更新说明；setup 保持原哈希。
 
 ## v1.8 — 2026-12-24
 

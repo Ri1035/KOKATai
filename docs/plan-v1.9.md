@@ -88,4 +88,4 @@
 - 复审 README、`data_health.rs`、`scripts/verify.ps1`、`scripts/perf-cdp.mjs` 与本机安装版，未发现应用或安装器缺陷。
 - 修正 README 关于安装包内容的错误描述并重排；`perf-cdp.mjs` 增加 `--runs` / `--port` 范围校验。
 - 复审后 `scripts\verify.ps1` 全部通过（411 + 1 C# 测试、3 扩展测试）；本机安装版为 v1.9.0，SHA-256 `fac550ceb1144e316ae6db6d36dcfdb1820655f5ea5a1dd8e3821ef02de4026d`，数据与服务状态正常。
-- 应用代码与安装器未变；仅重新打包便携 ZIP（含更新后的文档）并更新 GitHub Release 附件与说明。
+- 应用代码与安装器未变；重新打包便携 ZIP（含更新后的文档）与扩展 ZIP，并更新 GitHub Release 中对应 ZIP、校验文件与说明；setup 保持原哈希。

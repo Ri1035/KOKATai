@@ -57,6 +57,29 @@ const route = useRoute();
 const router = useRouter();
 const myPath = route.path;
 
+// ------------------------------------------------------------------ view mode
+// Simple is the launch view: four core cards, no crowded 3×3 board. Full keeps every card and its interactions.
+// Hidden cards are not mounted at all (v-if), so charts and observers only run when they are actually shown.
+type OverviewView = "simple" | "full";
+const VIEW_KEY = "kokatai:overview:view";
+function storedView(): OverviewView {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "full" ? "full" : "simple";
+  } catch {
+    return "simple";
+  }
+}
+const viewMode = ref<OverviewView>(storedView());
+function setViewMode(mode: OverviewView) {
+  if (viewMode.value === mode) return;
+  viewMode.value = mode;
+  try {
+    localStorage.setItem(VIEW_KEY, mode);
+  } catch {
+    /* storage unavailable: keep the in-memory choice */
+  }
+}
+
 // ------------------------------------------------------------------ URL state (?r=week&d=yyyy-MM-dd · ?r=custom&s=&e=)
 /** 月 / 年 run as a range of that calendar month / year (clipped to today), like 自定义 (top-bar consistency with the
  *  other pages: 日/周/月/年/自定义) */
@@ -186,11 +209,17 @@ function firstHourOf(day: string, hours: Map<string, number[]>): number | null {
 function resolveIcons(d: BData) {
   const files = new Set<string>();
   for (const a of d.apps.slice(0, 30)) if (a.app.iconFile) files.add(a.app.iconFile);
-  for (const t of d.trends.slice(0, 20)) if (t.app.iconFile) files.add(t.app.iconFile);
+  // Simple hides the trend/site colour pickers; only resolve their icons once Full is opened (then re-colour once).
+  if (viewMode.value === "full") {
+    for (const t of d.trends.slice(0, 20)) if (t.app.iconFile) files.add(t.app.iconFile);
+    for (const s of d.web?.sites ?? []) if (s.site.iconFile) files.add(s.site.iconFile);
+  }
   for (const l of d.hourApps) if (l[0]?.app.iconFile) files.add(l[0].app.iconFile);
-  for (const s of d.web?.sites ?? []) if (s.site.iconFile) files.add(s.site.iconFile);
   Promise.allSettled([...files].map((f) => iconColor(f))).then(() => iconTick.value++);
 }
+watch(viewMode, (mode) => {
+  if (mode === "full" && d.value) resolveIcons(d.value);
+});
 watch(
   [period, anchor, endD],
   ([p], old) => {
@@ -815,7 +844,15 @@ function openHour(date: string, hour: number) {
       <PeriodNav v-model:period="period" v-model:anchor="anchor" v-model:end="endD" :periods="PERIODS" hotkeys size="sm" />
     </Teleport>
 
-    <div ref="ovEl" class="ov" :class="[layout, { dim, compact, noweb: !webEnabled }]" :style="rowsStyle">
+    <div class="ov-bar">
+      <div class="ov-view" role="group" :aria-label="tx('ov.view.label')">
+        <button type="button" :class="{ on: viewMode === 'simple' }" :aria-pressed="viewMode === 'simple'" @click="setViewMode('simple')">{{ tx("ov.view.simple") }}</button>
+        <button type="button" :class="{ on: viewMode === 'full' }" :aria-pressed="viewMode === 'full'" @click="setViewMode('full')">{{ tx("ov.view.full") }}</button>
+      </div>
+      <span class="ov-view-hint">{{ viewMode === "simple" ? tx("ov.view.hintSimple") : tx("ov.view.hintFull") }}</span>
+    </div>
+
+    <div ref="ovEl" class="ov" :class="[layout, { dim, compact, noweb: !webEnabled, simple: viewMode === 'simple' }]" :style="viewMode === 'full' ? rowsStyle : undefined">
       <!-- A · 屏幕时间 -->
       <BCard class="ca" :title="tx('ov.screen.title')" :description="loaded ? aDesc : ''" :foot="aFoot">
         <template #meta>
@@ -851,7 +888,7 @@ function openHour(date: string, hour: number) {
         <template #right>
           <span class="ins-basis">{{ insight?.basis ?? "" }}</span>
         </template>
-        <InsightBlock :result="insight" :fallback="insFallback" :empty-text="isWeek && !isRange ? tx('ov.insights.noneWeek') : tx('ov.insights.none', { period: words.nounIn })" @open="(to: string) => router.push(to)" @limit="(n: number) => (insLimit = n)" />
+        <InsightBlock :result="insight" :fallback="insFallback" :empty-text="isWeek && !isRange ? tx('ov.insights.noneWeek') : tx('ov.insights.none', { period: words.nounIn })" :max-rows="viewMode === 'simple' ? 6 : undefined" @open="(to: string) => router.push(to)" @limit="(n: number) => (insLimit = n)" />
       </BCard>
 
       <!-- B · 分类 -->
@@ -879,10 +916,10 @@ function openHour(date: string, hour: number) {
       </BCard>
 
       <!-- E · 时段热力 -->
-      <HeatCard class="ce" :r="r" :page-period="period" :web-enabled="webEnabled" :tick="state.tick" @hour="onHeatHour" @open="(to: string) => router.push(to)" @menu="onHeatMenu" @need="(v: number) => (heatNeed = v)" />
+      <HeatCard v-if="viewMode === 'full'" class="ce" :r="r" :page-period="period" :web-enabled="webEnabled" :tick="state.tick" @hour="onHeatHour" @open="(to: string) => router.push(to)" @menu="onHeatMenu" @need="(v: number) => (heatNeed = v)" />
 
       <!-- F · 网站 -->
-      <BCard class="cf" :title="tx('common.sites')" :description="siteDesc" :foot="siteFoot.foot" :foot-sub="siteFoot.sub">
+      <BCard v-if="viewMode === 'full'" class="cf" :title="tx('common.sites')" :description="siteDesc" :foot="siteFoot.foot" :foot-sub="siteFoot.sub">
         <template v-if="webEnabled" #right>
           <button type="button" class="more" @click="router.push(`/apps?tab=sites&${periodLink}`)">{{ tx("common.all") }}<Icon name="right" :size="11" /></button>
         </template>
@@ -894,7 +931,7 @@ function openHour(date: string, hour: number) {
       </BCard>
 
       <!-- D · 应用排行 (+ 什么时候用的 when the list is short, §9.6) -->
-      <ShrinkStack class="cd" :need="loaded && rankShown ? rankNeed(rankShown) : null" :need-max="rankNeedMax(rankShown)" :comp-need="lanesNeed(lanes.length)" :on="loaded && lanes.length >= 2">
+      <ShrinkStack class="cd" :need="loaded && rankShown ? rankNeed(rankShown) : null" :need-max="rankNeedMax(rankShown)" :comp-need="viewMode === 'full' ? lanesNeed(lanes.length) : null" :on="viewMode === 'full' && loaded && lanes.length >= 2">
         <BCard :title="tx('ov.rank.title')" :description="tx('ov.rank.desc', { ref: prevWord })">
           <template #right>
             <button type="button" class="more" @click="router.push(`/apps?tab=apps&${periodLink}`)">{{ tx("common.all") }}<Icon name="right" :size="11" /></button>
@@ -912,7 +949,7 @@ function openHour(date: string, hour: number) {
       </ShrinkStack>
 
       <!-- N · 应用走势 · 近 8 周 -->
-      <BCard class="cn" :title="tx(isRange ? 'ov.trend.title' : 'ov.trend.title8')" :description="bumpDesc" :foot="bump.mover" :foot-sub="bump.mover ? tx('ov.trend.mover') : ''">
+      <BCard v-if="viewMode === 'full'" class="cn" :title="tx(isRange ? 'ov.trend.title' : 'ov.trend.title8')" :description="bumpDesc" :foot="bump.mover" :foot-sub="bump.mover ? tx('ov.trend.mover') : ''">
         <Skeleton v-if="!loaded" height="100%" :radius="6" />
         <Fill v-else>
           <AppBump :lanes="bump.lanes" :windows="bump.windows" :ticks="bump.ticks" :live="bump.live" @select="openAppId" />
@@ -920,7 +957,7 @@ function openHour(date: string, hour: number) {
       </BCard>
 
       <!-- M · 近 12 月 -->
-      <BCard class="cm" :title="tx('ov.months.title')" :description="tx('ov.months.desc')" :foot="monthFoot">
+      <BCard v-if="viewMode === 'full'" class="cm" :title="tx('ov.months.title')" :description="tx('ov.months.desc')" :foot="monthFoot">
         <template #meta>
           <span v-if="monthHead" class="mh tnum">{{ monthHead.text }}</span>
           <DeltaBadge v-if="monthHead?.delta" v-bind="monthHead.delta" />
@@ -941,12 +978,70 @@ function openHour(date: string, hour: number) {
 .ov-root {
   height: 100%;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--background);
 }
-.ov {
+.ov-bar {
+  flex: none;
+  width: 100%;
   max-width: var(--page-max);
   margin: 0 auto;
-  height: 100%;
+  padding: 10px 12px 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+.ov-view {
+  flex: none;
+  display: inline-flex;
+  height: 24px;
+  padding: 2px;
+  gap: 1px;
+  box-sizing: border-box;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  background: var(--muted);
+}
+.ov-view button {
+  all: unset;
+  padding: 0 10px;
+  font-size: 11px;
+  line-height: 18px;
+  border-radius: 4px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ov-view button:hover {
+  color: var(--foreground);
+}
+.ov-view button.on {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.ov-view button:focus-visible {
+  outline: 2px solid var(--primary-text);
+  outline-offset: 1px;
+}
+.ov-view-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.ov {
+  flex: 1 1 auto;
+  max-width: var(--page-max);
+  width: 100%;
+  margin: 0 auto;
+  height: auto;
   min-height: 0;
   padding: 12px;
   box-sizing: border-box;
@@ -971,6 +1066,18 @@ function openHour(date: string, hour: number) {
     "a a a a a i i i i b b b"
     "f f f f f e e e e d d d"
     "n n n n n m m m m d d d";
+}
+/* Simple launch view: 4 core cards. Placed after .narrow/.wide so it wins at every breakpoint. */
+.ov.simple {
+  grid-template-areas:
+    "a a a a a a a i i i i i"
+    "d d d d d d d b b b b b";
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 1099px) {
+  .ov-view-hint {
+    display: none;
+  }
 }
 /* 时段热力 with many rows: grid-template-rows comes inline from rowsStyle (need-based) */
 .ov.dim {

@@ -2,6 +2,35 @@
 
 版本规则：`VERSION` 采用 `v主版本.次版本`（如 v1.0、v1.1），次版本逢 10 进 1（v1.9 之后为 v2.0），不出现三段式版本号。
 
+## v1.4 — 2026-12-24
+
+概览默认进入简洁视图，减少首屏信息密度，同时保留完整视图与全部既有功能；本轮不加入专注会话/番茄钟。
+
+### 新增与变更
+
+- 概览新增 `简洁 / 完整` 视图切换（`app/src/pages/Overview.vue`），选择保存在本机 WebView 的 `localStorage`（键 `kokatai:overview:view`）；未设置时默认简洁。
+- 简洁模式采用 2 行网格，只展示屏幕时间、洞察、应用排行、分类 4 张核心卡片；洞察最多显示 6 条且行距更宽松；不挂载时段热力、网站树图、应用走势、近 12 月柱图以及 ShrinkStack 的伴随卡片，因此不创建这些图表与 `ResizeObserver`，并跳过趋势/网站图标取色。切换到完整模式时再按需挂载、取色与重绘。
+- 完整模式保留 v1.3 的全部 8 张卡片（ShrinkStack 在空间足够时继续显示“什么时候用的”伴随卡片）、3×3 网格、响应式布局与原有交互；未删除数据能力、路由、后端命令、数据库表或扩展协议。
+- `InsightBlock.vue` 增加可选 `maxRows` 属性（仅简洁模式传入 6）；未传入时行为与 v1.3 相同。中英文语言包新增 `ov.view.*` 文案。
+- 版本更新为 `v1.4` / 内部 `1.4.0`，扩展版本 `1.4`；新增 `docs/plan-v1.4.md`，更新 README、概览方案状态与打包文档清单。
+- 主截图更新为 `docs/screenshot-v1.4.png`（简洁视图）。
+
+### 验证摘要
+
+- `npm run build`（`vue-tsc --noEmit && vite build`）通过，1161 modules。
+- `cargo test --workspace`：408 个 tai-core 测试 + 1 个 C# 兼容测试，共 409 passed，0 failed，7 ignored。
+- `node --test extension\tests\service-worker.test.mjs`：3 passed，0 failed。
+- 实机 CDP 验证（1440×900 与窗口默认 CSS 视口）：默认简洁只渲染 4 张卡片；切到完整后 8 个顶层卡片块全部可见、图表 canvas 增加，再切回简洁恢复 4 张卡片；`localStorage` 在 `simple`/`full` 间正确写入，浏览器无运行时异常。简洁模式跳过的图表组件不进入 DOM。
+- 启动日志确认 `KOKATai 1.4.0 starting`、SQLite 为既有 4.7 MB 数据库且无新增表/列、WebSocket 仅监听 `127.0.0.1:8908`。
+- Windows PowerShell 5.1 下打包与解压安装验证通过；发布包 SHA-256 见发布页与 `.sha256` 校验文件，详细记录见 `docs/DEVLOG.md`。
+
+### 已知限制
+
+- 简洁模式默认收起 4 张非核心卡片；点击概览上方“完整”即可恢复，数据与交互均保留。
+- 视图选择保存在本机 WebView 存储，不写入 SQLite，也不会随数据备份或导入迁移；清理 WebView 数据或换电脑后回到默认简洁。
+- 本轮未实现可选的专注会话/番茄钟，也未新增目标、提醒或计时器。
+- 发布包仍未签名；WebView2 Runtime 依赖系统已有版本。
+
 ## v1.3 — 2026-12-24
 
 品牌图标替换、README 改版与下一轮优化调研。

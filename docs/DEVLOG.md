@@ -2,6 +2,79 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v1.4 — 2026-12-24
+
+### 目标
+
+- 按用户要求做增量 UI 优化：概览默认简单直观，但不删除已有功能；性能优先。
+- 不实现可选的专注会话/番茄钟，不新增计时器、目标、提醒。
+- 保持数据目录、SQLite 结构、WebSocket 协议、浏览器扩展协议与旧版导入能力兼容。
+
+### 实现
+
+- `app/src/pages/Overview.vue`：
+  - 新增 `OverviewView = "simple" | "full"` 与 `viewMode`，读取 `localStorage["kokatai:overview:view"]`，非 `full` 时默认 `simple`；切换时写回存储。
+  - 新增卡片区上方工具栏 `.ov-bar` 与 `.ov-view` 分段按钮（简洁 / 完整），`aria-pressed` 同步状态；窗口较窄时隐藏说明文字。
+  - `.ov.simple` 使用两行网格（屏幕时间 / 洞察，应用排行 / 分类），继续兼容原有 `.narrow` / `.base` / `.wide` 响应式类；完整模式仍使用 v1.3 的 3 列布局与 `rowsStyle` 热力高度。
+  - 仅用 `v-if="viewMode === 'full'"` 隐藏时段热力、网站树图、应用走势、近 12 月四张卡片；简单模式不创建这些组件的图表实例与 `ResizeObserver`。
+  - `ShrinkStack` 的伴随 `AppLanes` 只在完整模式启用（`comp-need=null` / `on=false` 时简单模式不挂伴随卡片）。
+  - `resolveIcons` 在简单模式跳过趋势图标与网站站点图标取色；`watch(viewMode)` 在切到完整时补齐取色并触发重绘。
+  - `InsightBlock` 传入 `:max-rows="viewMode === 'simple' ? 6 : undefined"`，简单模式最多显示 6 条洞察，完整模式仍由高度决定（5–10 条）。
+- `app/src/components/overview/InsightBlock.vue`：新增可选 `maxRows?: number`；`limit` 使用 `props.maxRows ?? 10`，行高上限在传入 `maxRows` 时提高到 40px，未传入时行为完全沿用 v1.3。
+- 语言包：`app/locales/zh-CN.json` 与 `en.json` 新增 `ov.view.label`、`ov.view.simple`、`ov.view.full`、`ov.view.hintSimple`、`ov.view.hintFull`。
+- 版本：`VERSION` → `v1.4`；`Cargo.toml` workspace → `1.4.0`；`app/package.json`、`package-lock.json` 顶层与 root → `1.4.0`；`app/src-tauri/tauri.conf.json` → `1.4.0`；`extension/chrome/manifest.json` → `1.4`；`Cargo.lock` 随构建更新（仅版本元数据，无新依赖）。
+- 文档：新增 `docs/plan-v1.4.md`；README 更新截图、功能表、迁移说明、开发产物与文档表；`docs/overview-plan-v1.3.md` 标记 v1.4 最小实现已落地；打包脚本收录 `docs/plan-v1.4.md`；主截图更新为 `docs/screenshot-v1.4.png`。
+
+### 验证环境
+
+- Windows 11 家庭中文版 Build 26300，2560×1600 @150%；WebView2 159.0.4402.78。
+- rustc / cargo 1.100.1；Node 24.13.0；npm（`app/package-lock.json` 原依赖）。
+- 真实数据目录：`C:\Users\KOKA\AppData\Local\KOKATai`；既有数据库 4.7 MB。
+
+### 构建与测试
+
+- `cd app; npm ci`（60 packages）与 `npm run build`：`vue-tsc --noEmit && vite build` 通过，1161 modules，最终一次耗时 1.26s；未新增 npm 依赖。
+- `cargo test --workspace`：tai-core 408 passed + C# 兼容测试 1 passed，共 409 passed，0 failed，7 ignored（10.77s，来自 `%TEMP%\kokatai-v14-tests.log`）。
+- `node --test extension\tests\service-worker.test.mjs`：3 passed，0 failed（125.9ms）。
+- `cargo build --release -p kokatai-app --features custom-protocol`：最终一次 2m31s，通过；产物 `target\release\kokatai.exe`。
+- 说明：`cargo check -p kokatai-app` 未单独作为最终门禁；release 构建实际覆盖了 Rust 编译。
+
+### 运行时验证
+
+- 启动 `target\release\kokatai.exe`（真实数据，临时设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223`）：PID 41408，工作集约 40.9 MB（启动后快照），主窗口标题 KOKATai，响应正常。
+- 日志：`KOKATai 1.4.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`；`database ... (existing, 4.7 MB) ... schema ... (new tables: none; new columns: none)`；`tracker started`；`websocket server listening on 127.0.0.1:8908`；Windows 日志确认 autostart 与当前临时运行路径一致（最终由安装脚本改回安装目录）。
+- CDP 验证（窗口 CSS 视口 900×600，物理截图 1621×1080）：
+  - 首次打开默认 `viewMode = simple`，`.ov` 类为 `ov narrow compact simple`，顶层卡片 4 张、canvas 1 个；可见卡片为屏幕时间、洞察、分类、应用排行。
+  - 点击“完整”：`localStorage` 写入 `full`，`.ov` 去掉 `simple`，顶层块 8 个全部可见、canvas 2 个；洞察行数恢复由高度决定。
+  - 再点击“简洁”：`localStorage` 写入 `simple`，顶层卡片恢复 4 张、canvas 1 个；刷新/重启默认读取该值。
+  - `Runtime.exceptionThrown` 收集期间为空；工具栏按钮 `aria-pressed` 与 `.on` 状态正确同步。
+- CDP 验证（Emulation 1440×900）：简单模式 4 张卡片、1 个 canvas、约 407 个 DOM 节点；完整模式 8 个顶层块、2 个 canvas、约 891 个 DOM 节点；切回简洁恢复 4 张卡片/约 407 节点，说明隐藏图表组件未进入 DOM（节点数约减少 54%，仅为同一时刻 DOM 数量对比，不等同于内存基准）。
+- 截图：`docs/screenshot-v1.4.png`（1621×1080，157,897 字节），显示简洁视图 4 张卡片、工具栏与 6 条洞察。
+
+### 打包与安装验证
+
+- Windows PowerShell 5.1 下执行 `scripts\package.ps1 -SkipBuild` 通过；版本一致性检查覆盖 VERSION `v1.4`、扩展 manifest `1.4`、`app/package.json` 与 `tauri.conf.json` `1.4.0`、Cargo workspace `1.4.0`。
+- 发布包包含 `kokatai.exe`、`install.ps1`、README、CHANGELOG、LICENSE、VERSION、设计记录、`docs/DEVLOG.md`、`docs/research-v1.3.md`、`docs/overview-plan-v1.3.md`、`docs/plan-v1.4.md`、`docs/screenshot-v1.4.png` 与 `extension/chrome/`；同时生成 `.sha256`。
+- 发布 exe：`target\release\kokatai.exe`，16,989,696 字节，SHA-256 `f7235c0af70b00ea0f86174e8b13231c0824637d23edaf48effc89ff87e25138`；解压包内 exe、目标目录 exe 与安装目录 exe 三者哈希一致。
+- 解压 zip 后以 Windows PowerShell 5.1 运行 `install.ps1`，退出码 0；安装目录 `%LOCALAPPDATA%\Programs\KOKATai`，进程 PID 8900，标题 KOKATai，响应正常，工作集约 40.6 MB。
+- 安装后 HKCU Run `KOKATai` = `"C:\Users\KOKA\AppData\Local\Programs\KOKATai\kokatai.exe" --selfStart`；安装目录扩展 manifest 为 `1.4`；WebSocket 仅监听 `127.0.0.1:8908`（PID 8900）。
+- 安装后日志：`KOKATai 1.4.0 starting, root C:\Users\KOKA\AppData\Local\KOKATai`；既有数据库 4.7 MB，`new tables: none; new columns: none`；`tracker started`；`autostart: setting true, system entry consistent`。
+- 最终发布包 SHA-256 见 `dist\KOKATai-v1.4-windows-x64.zip.sha256` 与 GitHub Release 附件（文档更新后重新打包的最终哈希以校验文件为准）。
+- 安装后的 `--quit` 复测：退出后无残留 `kokatai` 进程，重新启动日志无 `previous run did not exit cleanly` 警告；新进程 PID 49316，WebSocket 仍仅监听 `127.0.0.1:8908`。
+
+### 发布信息
+
+- 仓库：https://github.com/Ri1035/KOKATai
+- 版本：v1.4（2026-12-24），标签 `v1.4`
+- 发布说明：https://github.com/Ri1035/KOKATai/releases/tag/v1.4
+- 发布包：`dist\KOKATai-v1.4-windows-x64.zip` 与 `.sha256`（最终 SHA-256 以校验文件为准）
+
+### 已知限制
+
+- 简洁模式默认收起 4 张非核心卡片，完整模式全部保留。
+- 视图选择只存本机 WebView 的 localStorage，不写入 SQLite，不随备份迁移。
+- 本轮未引入专注会话/番茄钟。
+
 ## v1.3 — 2026-12-24
 
 ### 目标

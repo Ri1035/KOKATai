@@ -14,7 +14,7 @@ import { Skeleton } from "../ui";
 import InsightLine from "./InsightLine.vue";
 import type { Insight, InsightResult } from "./insights";
 
-const props = defineProps<{ result: InsightResult | null; fallback: (l: Insight, i: number) => string; emptyText: string }>();
+const props = defineProps<{ result: InsightResult | null; fallback: (l: Insight, i: number) => string; emptyText: string; maxRows?: number }>();
 const emit = defineEmits<{ open: [to: string]; limit: [n: number] }>();
 
 const el = ref<HTMLElement>();
@@ -49,7 +49,7 @@ const spec = computed(() =>
 const limit = computed(() => {
   if (!(Hh.value > 0)) return 0;
   const s = spec.value;
-  return Math.max(5, Math.min(10, Math.floor((Hh.value - 2 * s.brk) / s.rowH)));
+  return Math.max(5, Math.min(props.maxRows ?? 10, Math.floor((Hh.value - 2 * s.brk) / s.rowH)));
 });
 watch(limit, (n) => n > 0 && emit("limit", n), { immediate: true });
 
@@ -61,7 +61,7 @@ const rowH = computed(() => {
   const n = nRows.value;
   if (!n) return s.rowH;
   const free = Hh.value - s.brk * Math.max(0, groups.value.length - 1);
-  return Math.max(s.rowH, Math.min(32, Math.floor(free / n)));
+  return Math.max(s.rowH, Math.min(props.maxRows ? 40 : 32, Math.floor(free / n)));
 });
 /** running index of each row (fallback colours) */
 const flat = computed(() => {

@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-orange" alt="Rust and Tauri 2">
 </p>
 
-![KOKATai 主界面](docs/screenshot-v1.3.png)
+![KOKATai 主界面](docs/screenshot-v1.4.png)
 
 ## 它是什么
 
@@ -31,14 +31,14 @@ KOKATai 是一个不依赖账号、默认不上传数据的桌面时间统计工
 
 | 模块 | 能做什么 |
 | --- | --- |
-| 概览 | 今日屏幕时间、应用/网站排行、时段热力、应用趋势、月度对比 |
+| 概览 | 默认“简洁”视图只展示屏幕时间、洞察、应用排行与分类 4 张核心卡片；点击上方“完整”可恢复全部 8 张卡片（含时段热力、网站树图、近 8 周走势与近 12 月对比），所有交互与数据保留 |
 | 明细 | 应用与网站历史、单个应用或网站详情、按窗口标题查看 |
 | 分类 | 应用/网站分类、归类规则、分类导入导出 |
 | 设置 | 采集与自启、语言、外观、忽略名单、提醒、备份与恢复、旧版导入、任务栏计时/桌面统计 |
 | 浏览器扩展 | Chrome / Edge Manifest V3；断线时最多缓存 500 条待补发记录，重连后按顺序发送 |
 | 数据迁移 | 支持从旧版 Tai（1.x）或 KOKATai 历史版本导入，导入前自动备份 |
 
-> 概览页正在做简化方案讨论，当前界面保持原样。方案见 [docs/overview-plan-v1.3.md](docs/overview-plan-v1.3.md)。
+> v1.4 起概览默认简洁；简洁模式下不挂载被收起的图表组件，切到完整模式时按需加载。设计取舍见 [docs/overview-plan-v1.3.md](docs/overview-plan-v1.3.md)，实施与验收见 [docs/plan-v1.4.md](docs/plan-v1.4.md)。
 
 ## 快速开始
 
@@ -91,8 +91,9 @@ kokatai.exe --quit
 
 ### 从旧版迁移
 
+- **KOKATai v1.3 → v1.4**：覆盖安装并启动，沿用同一数据目录；扩展版本同步到 1.4，重新加载即可。概览默认进入简洁视图，选择会记在本机。
 - **KOKATai v1.2 → v1.3**：覆盖安装并启动，沿用同一数据目录；重新加载浏览器扩展以应用新图标和修复。
-- **KOKATai v1.0 / v1.1 → v1.3**：直接覆盖安装，历史记录与设置保留。
+- **KOKATai v1.0 / v1.1 → 最新版**：直接覆盖安装，历史记录与设置保留。
 - **旧版 Tai（1.x，.NET）**：在设置页“数据 → 导入…”选择旧版目录或备份文件，可合并或替换；导入前自动备份当前数据。
 - 也可以手工把旧数据目录中的 `Data`、`AppIcons`、`WebFavicons` 复制到 `%LOCALAPPDATA%\KOKATai\` 后再启动。
 - 旧版 Tai 与新版都使用 `8908` 端口，同一时间只保留一个记录服务；确认新版正常前保留旧目录与备份。
@@ -123,7 +124,7 @@ cargo build --release -p kokatai-app --features custom-protocol
 powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1
 ```
 
-产物位于 `target\release\kokatai.exe` 或 `dist\KOKATai-v1.3-windows-x64.zip`。
+产物位于 `target\release\kokatai.exe` 或 `dist\KOKATai-v1.4-windows-x64.zip`。
 
 ### 目录结构
 
@@ -147,7 +148,8 @@ reference/              上游源码（不参与发布包）
 | [CHANGELOG.md](CHANGELOG.md) | 每个版本的变更与已知问题 |
 | [docs/DEVLOG.md](docs/DEVLOG.md) | 实现、测试、构建与发布记录 |
 | [docs/research-v1.3.md](docs/research-v1.3.md) | 自动时间追踪产品竞品调研 |
-| [docs/overview-plan-v1.3.md](docs/overview-plan-v1.3.md) | 概览页简化方案（待确认） |
+| [docs/overview-plan-v1.3.md](docs/overview-plan-v1.3.md) | 概览页简化方案（v1.4 已落地简洁/完整切换的最小实现） |
+| [docs/plan-v1.4.md](docs/plan-v1.4.md) | v1.4 概览简洁视图的迭代计划、取舍与验证方式 |
 | [KOKATai-重写方案.md](KOKATai-重写方案.md) | 重写范围、架构与验收记录 |
 
 ## 已知限制
@@ -156,6 +158,7 @@ reference/              上游源码（不参与发布包）
 - 网站统计依赖手动加载的扩展；KOKATai 未运行时，扩展只会缓存待补发记录，不会直接入库。
 - 旧版数据中可能存在旧安装目录的网站图标绝对路径，迁移后部分图标可能缺失，不影响时长统计。
 - 统计规则、闲置判定与历史数据口径沿用 Tai 核心；旧版 Tai 留下的历史总量差异保留在旧库中。
+- 简洁/完整视图选择保存在本机 WebView 存储中，不写入 SQLite，也不会随数据备份或导入迁移。
 
 ## 许可与上游
 

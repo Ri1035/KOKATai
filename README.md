@@ -1,46 +1,61 @@
 <p align="center">
-  <img src="app/src-tauri/icons/icon.png" width="112" height="112" alt="KOKATai icon">
+  <img src="app/src-tauri/icons/icon.png" width="112" height="112" alt="KOKATai 图标">
 </p>
 
 <h1 align="center">KOKATai</h1>
 
 <p align="center">
-  <strong>本地优先的 Windows 电脑用量统计工具</strong><br>
+  <strong>本地优先的 Windows 时间统计工具</strong><br>
   自动记录前台应用与浏览器网站，把时间花在哪了讲清楚。
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ri1035/KOKATai/releases"><img src="https://img.shields.io/github/v/release/Ri1035/KOKATai?label=release" alt="Release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6" alt="Platform">
-  <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-orange" alt="Rust and Tauri 2">
+  <a href="https://github.com/Ri1035/KOKATai/releases/latest"><img src="https://img.shields.io/github/v/release/Ri1035/KOKATai?label=release" alt="最新 Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6" alt="Windows 10/11">
+  <img src="https://img.shields.io/badge/Rust%20%2B%20Tauri%202-orange" alt="Rust + Tauri 2">
 </p>
 
-![KOKATai 主界面](docs/screenshot-v1.9.png)
+<p align="center">
+  <a href="#下载">下载</a> · <a href="#功能">功能</a> · <a href="#数据与隐私">数据与隐私</a> · <a href="#开发">开发</a> · <a href="#文档">文档</a> · <a href="#版本演进">版本演进</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshot-v1.9.png" alt="KOKATai v1.9 设置 · 数据" width="880">
+</p>
+
+<p align="center"><sub>v1.9 设置 › 数据：体检、压缩与诊断保存的即时反馈</sub></p>
 
 ## 它是什么
 
-KOKATai 是一个不依赖账号、默认不上传数据的桌面时间统计工具。打开后它安静地记录前台应用和浏览器网站，关掉窗口后继续留在系统托盘；需要复盘时，再看今天的构成、近 7 天变化和长期趋势。
+KOKATai 是一个不需要账号、默认不上传数据的桌面时间统计工具。启动后它安静记录前台应用与浏览器当前标签页；关闭窗口后仍可留在系统托盘。需要复盘时，打开概览就能看到今天的时间构成、近 7 天变化和长期趋势。
 
-- **自动记录**：无需手动按计时器，应用切换由系统前台窗口跟踪。
-- **网站用时**：通过本地扩展把当前标签页上报到回环地址 `ws://127.0.0.1:8908/TaiWebSentry`。
-- **一个进程**：采集、SQLite 存储、托盘、界面和本地 WebSocket 服务都在单个 `kokatai.exe` 中。
+- **自动记录**：无需手动计时，系统前台窗口切换即自动归类。
+- **网站用时**：本地 Chromium 扩展把当前标签页上报到 `ws://127.0.0.1:8908/TaiWebSentry`。
+- **单个进程**：采集、SQLite 存储、托盘、界面和本地 WebSocket 服务都在一个 `kokatai.exe` 中。
 - **本地数据**：数据库、日志和图标缓存位于 `%LOCALAPPDATA%\KOKATai`。
 
-## 功能特性
+## 功能
 
-| 模块 | 能做什么 |
+| 模块 | 亮点 |
 | --- | --- |
-| 概览 | 默认“简洁”视图只展示屏幕时间、洞察、应用排行与分类 4 张核心卡片；屏幕时间图使用原生 SVG，不加载 ECharts；点击上方“完整”可恢复全部 8 张卡片（含时段热力、网站树图、近 8 周走势与近 12 月对比），所有交互与数据保留 |
-| 明细 | 应用与网站历史、单个应用或网站详情、按窗口标题查看 |
-| 分类 | 应用/网站分类、归类规则、分类导入导出 |
-| 设置 | 采集与自启、语言、外观、忽略名单、提醒、备份与恢复、数据体检与压缩、诊断保存、旧版导入、任务栏计时/桌面统计、扩展安装说明与目录入口 |
-| 浏览器扩展 | 随程序附带 Chromium Manifest V3 扩展（Chrome / Edge / Brave）；设置页可查看安装说明、打开扩展目录或下载独立扩展包；断线时最多缓存 500 条待补发记录，重连后按顺序发送 |
-| 数据迁移 | 支持从旧版 Tai（1.x）或 KOKATai 历史版本导入，导入前自动备份 |
+| **概览** | 默认「简洁」视图只展示屏幕时间、洞察、应用排行与分类 4 张核心卡片；屏幕时间图为原生 SVG，简洁首屏不加载 ECharts。切换到「完整」可恢复全部 8 张卡片：时段热力、网站树图、近 8 周走势与近 12 月对比，交互与数据全部保留。 |
+| **明细** | 应用与网站历史、单个应用或网站详情、按窗口标题查看。 |
+| **分类** | 应用/网站分类、归类规则、分类导入导出。 |
+| **数据管理** | 按需数据体检、SQLite 压缩、诊断信息保存到文件、备份目录入口。 |
+| **设置** | 采集与自启、语言、外观、忽略名单、提醒、自动备份与恢复、旧版导入、任务栏计时/桌面统计、扩展安装说明与目录入口。 |
+| **浏览器扩展** | 随程序附带 Chromium Manifest V3 扩展（Chrome / Edge / Brave）；断线时最多缓存 500 条待补发记录，重连后按顺序发送。 |
+| **数据迁移** | 支持从旧版 Tai（1.x）或 KOKATai 历史版本导入，导入前自动备份。 |
 
-> v1.4 起概览默认简洁；简洁模式下不挂载被收起的图表组件，切到完整模式时按需加载。设计取舍见 [docs/overview-plan-v1.3.md](docs/overview-plan-v1.3.md)，实施与验收见 [docs/plan-v1.4.md](docs/plan-v1.4.md)。v1.5 进一步拆分 ECharts 模块：简单模式首屏加载的 JS 从约 1,408 KiB 降到约 1,143 KiB（约 -19%），完整模式专属图表与 ECharts 扩展模块只在切换后加载；测量口径与结果见 [docs/plan-v1.5.md](docs/plan-v1.5.md)。v1.6 提供标准 Windows 安装包、内置扩展与安装说明，详见 [docs/plan-v1.6.md](docs/plan-v1.6.md)。v1.7 将概览的屏幕时间图改为原生 SVG：简洁首屏 0 个 ECharts canvas、不加载 Chart 分块，初始 JS 从 1,170,343 B 降到 664,962 B（−43.2%），悬停提示、按小时点击与日/周/月视图保持；详见 [docs/plan-v1.7.md](docs/plan-v1.7.md)。v1.8 在设置 › 数据加入按需数据体检、SQLite 压缩、诊断保存与备份目录入口；不改数据库 schema、采集器与扩展协议，详见 [docs/plan-v1.8.md](docs/plan-v1.8.md)。v1.9 是 1.x 的功能冻结收官版：补齐设置 › 数据区的体检时间/耗时、压缩前后大小与诊断保存路径反馈，加入可复用的 `verify.ps1` / `perf-cdp.mjs` 完成验证与性能收口；不新增功能模块、不改数据库/采集/扩展协议，详见 [docs/plan-v1.9.md](docs/plan-v1.9.md)。
+## 下载
 
-## 快速开始
+<p align="center">
+  <a href="https://github.com/Ri1035/KOKATai/releases/download/v1.9/KOKATai-v1.9-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Windows-Setup-2ea44f?style=for-the-badge&logo=windows11&logoColor=white" alt="下载 Windows 安装包"></a>
+  <a href="https://github.com/Ri1035/KOKATai/releases/download/v1.9/KOKATai-v1.9-windows-x64.zip"><img src="https://img.shields.io/badge/ZIP-Portable-0969da?style=for-the-badge&logo=windows&logoColor=white" alt="下载便携版"></a>
+  <a href="https://github.com/Ri1035/KOKATai/releases/download/v1.9/KOKATai-extension-v1.9.zip"><img src="https://img.shields.io/badge/Chrome-Extension-4285f4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="下载浏览器扩展"></a>
+</p>
+
+> 需要 Windows 10/11 x64 与 WebView2 Runtime。Windows 11 和较新的 Edge 通常已自带；缺失时安装程序会使用官方引导程序联网安装。
 
 ### 一键安装（推荐）
 
@@ -48,12 +63,13 @@ KOKATai 是一个不依赖账号、默认不上传数据的桌面时间统计工
 
 1. 安装程序按当前用户安装到 `%LOCALAPPDATA%\Programs\KOKATai`，不需要管理员权限；开始菜单会出现 KOKATai。
 2. 升级时会先让正在运行的 KOKATai 优雅退出，再替换程序文件；历史数据位于 `%LOCALAPPDATA%\KOKATai`，不会被覆盖。
-3. 安装程序附带 `extension\chrome`、`扩展安装说明.md` 和本说明。启动后进入 `设置 → 网站统计`，点击“扩展安装说明”或“打开扩展目录”，按步骤在 Chrome / Edge / Brave 中加载扩展。
+3. 安装程序附带 `extension\chrome` 与 `扩展安装说明.md`。启动后进入 `设置 → 网站统计`，点击「查看说明」或「打开扩展目录」，按步骤在 Chrome / Edge / Brave 中加载扩展。
 4. 新安装默认注册当前用户的开机启动（可在设置中关闭）；已有配置保持不变。
 
-需要 Windows 10/11 x64 与 WebView2 Runtime（Windows 11 和较新的 Edge 通常已自带；缺失时安装程序使用官方引导程序联网安装）。
+发布附件同时提供 `.sha256` 校验文件；下载后可在 PowerShell 中用 `Get-FileHash -Algorithm SHA256 <文件名>` 核对。
 
-### 手动安装（ZIP / 便携）
+<details>
+<summary><strong>手动安装（ZIP / 便携）与扩展单独下载</strong></summary>
 
 如果不方便运行安装程序，可下载 `KOKATai-v1.9-windows-x64.zip` 解压，直接运行 `kokatai.exe`；或使用压缩包中的脚本注册到 `%LOCALAPPDATA%\Programs\KOKATai`：
 
@@ -63,7 +79,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 脚本会请求正在运行的 KOKATai 优雅退出，将程序、扩展和说明复制到 `%LOCALAPPDATA%\Programs\KOKATai`，注册当前用户启动项并启动程序。可选参数 `-InstallDir`、`-NoStartup`、`-NoStart` 仍可使用。历史数据继续位于 `%LOCALAPPDATA%\KOKATai`。
 
-也可以只下载 `KOKATai-extension-v1.9.zip`，解压后在浏览器的扩展管理页开启开发者模式，选择“加载已解压的扩展程序”，指向解压后的 `chrome` 文件夹。单独下载扩展时，程序仍需安装或运行在本机，并开启网站统计。
+也可以只下载 `KOKATai-extension-v1.9.zip`，解压后在浏览器的扩展管理页开启开发者模式，选择「加载已解压的扩展程序」，指向解压后的 `chrome` 文件夹。单独下载扩展时，程序仍需安装或运行在本机，并开启网站统计。
+
+</details>
 
 ### 优雅退出与升级
 
@@ -71,7 +89,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 kokatai.exe --quit
 ```
 
-已运行的实例会保存窗口位置、停止采集并正常退出（等同于托盘菜单“退出”）。没有实例运行时，命令直接退出，不会启动界面或留下运行标记。
+已运行的实例会保存窗口位置、停止采集并正常退出（等同于托盘菜单「退出」）。没有实例运行时，命令直接退出，不会启动界面或留下运行标记。
 
 ## 数据与隐私
 
@@ -84,36 +102,38 @@ kokatai.exe --quit
 | 更新检查 | 默认关闭；手动检查时只访问本仓库的 GitHub Release 页面，不自动下载安装 |
 | 测试模式 | 设置环境变量 `TAI_ROOT` 可指定数据目录；该模式不注册自启，也不启动扩展端口 |
 
-### 从旧版迁移
+### 从旧版升级
 
-- **KOKATai v1.8 → v1.9**：运行新版安装程序即可，程序目录、自启项和历史数据都会沿用；扩展版本为 1.9，在浏览器扩展管理页点击“重新加载”。本版只补齐设置页数据区的操作反馈并收口验证/打包脚本，不改数据库结构、采集器或通信协议。v1.9 为 1.x 收官版本，之后仅在明确 bug 或新需求时维护。
-- **KOKATai v1.7 → v1.8**：运行新版安装程序即可，程序目录、自启项和历史数据都会沿用；扩展版本为 1.8，在浏览器扩展管理页点击“重新加载”。本版只新增设置页的数据体检、数据库压缩、诊断保存与备份目录入口，不改数据库结构或通信协议。
-- **KOKATai v1.6 → v1.7**：运行新版安装程序即可，程序目录、自启项和历史数据都会沿用；安装后扩展版本为 1.7，在浏览器扩展管理页点击“重新加载”。本版只改概览屏幕时间图的渲染方式，不改数据库结构或通信协议。
-- **KOKATai v1.5 → v1.6**：运行 v1.6 安装程序即可；安装后扩展版本为 1.6，在浏览器扩展管理页点击“重新加载”。本版新增扩展说明/目录入口，不改数据库结构或通信协议。
-- **KOKATai v1.4 → v1.5**：覆盖安装并启动，沿用同一数据目录；扩展版本同步到 1.5，在扩展页面重新加载即可。本版只改概览资源加载与打包，不改数据库结构或通信协议。
-- **KOKATai v1.3 → v1.4**：覆盖安装并启动，沿用同一数据目录；扩展版本同步到 1.4，重新加载即可。概览默认进入简洁视图，选择会记在本机。
-- **KOKATai v1.2 → v1.3**：覆盖安装并启动，沿用同一数据目录；重新加载浏览器扩展以应用新图标和修复。
-- **KOKATai v1.0 / v1.1 → 最新版**：直接覆盖安装，历史记录与设置保留。
-- **旧版 Tai（1.x，.NET）**：在设置页“数据 → 导入…”选择旧版目录或备份文件，可合并或替换；导入前自动备份当前数据。
-- 也可以手工把旧数据目录中的 `Data`、`AppIcons`、`WebFavicons` 复制到 `%LOCALAPPDATA%\KOKATai\` 后再启动。
-- 旧版 Tai 与新版都使用 `8908` 端口，同一时间只保留一个记录服务；确认新版正常前保留旧目录与备份。
+<details>
+<summary><strong>版本迁移与旧版 Tai 导入</strong></summary>
+
+| 起点 | 做法 |
+| --- | --- |
+| KOKATai v1.5–v1.8 | 直接运行 v1.9 安装程序，程序目录、自启项与历史数据沿用；在浏览器扩展管理页重新加载扩展（1.9）。v1.9 只补齐设置页数据区反馈并收口验证/打包脚本，不改数据库结构、采集器或通信协议。 |
+| KOKATai v1.0–v1.4 | 覆盖安装并启动，沿用 `%LOCALAPPDATA%\KOKATai`；在浏览器扩展页重新加载扩展即可。 |
+| 旧版 Tai（1.x，.NET） | 在 `设置 → 数据 → 导入…` 选择旧版目录或备份文件，可合并或替换；导入前自动备份当前数据。 |
+| 手工迁移 | 退出 KOKATai，把旧目录的 `Data`、`AppIcons`、`WebFavicons` 复制到 `%LOCALAPPDATA%\KOKATai\` 后再启动。 |
+
+旧版 Tai 与 KOKATai 都使用 `8908` 端口，同一时间只保留一个记录服务；确认新版正常前保留旧目录与备份。更细的版本说明见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/DEVLOG.md](docs/DEVLOG.md)。
+
+</details>
 
 ### 卸载
 
-在 Windows“设置 → 应用”中选择 KOKATai 卸载，或运行安装目录中的 `uninstall.exe`。卸载程序默认只删除程序目录、开始菜单快捷方式和启动项，保留 `%LOCALAPPDATA%\KOKATai` 中的历史数据；勾选“删除应用数据”时才会一并删除这些数据。浏览器中的扩展需要自行在扩展管理页移除。手动安装（ZIP）时可删除 `%LOCALAPPDATA%\Programs\KOKATai`，并删除 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `KOKATai` 值。
+在 Windows「设置 → 应用」中选择 KOKATai 卸载，或运行安装目录中的 `uninstall.exe`。卸载程序默认只删除程序目录、开始菜单快捷方式和启动项，保留 `%LOCALAPPDATA%\KOKATai` 中的历史数据；勾选「删除应用数据」时才会一并删除这些数据。浏览器中的扩展需要在扩展管理页自行移除。手动安装（ZIP）时可删除 `%LOCALAPPDATA%\Programs\KOKATai`，并删除 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `KOKATai` 值。
 
 ## 开发
 
 环境要求：Rust 1.85+、Node.js 20+、npm。
 
 ```powershell
-# 前端
+# 安装依赖并构建前端
 cd app
 npm ci
 npm run build
 cd ..
 
-# 测试
+# 单元测试
 cargo test --workspace
 node --test extension\tests\service-worker.test.mjs
 
@@ -132,15 +152,21 @@ cargo build --release -p kokatai-app --features custom-protocol
 # 构建前端、NSIS 安装包、便携 ZIP、独立扩展 ZIP 并生成 SHA256
 powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1
 
-# 只重新打包已有构建产物（例如修改了文档/脚本）
+# 只重新打包已有构建产物（例如只改了文档/脚本）
 powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1 -SkipBuild
 ```
 
-`package.ps1` 会调用 `npm run tauri -- build --bundles nsis`，首次使用需要联网下载 NSIS 工具链（Tauri 会缓存到 `%LOCALAPPDATA%\tauri`），完成后自动运行 `scripts\verify.ps1 -Artifacts` 校验产物。产物位于 `dist\`：`KOKATai-v1.9-windows-x64-setup.exe`（安装包）、`KOKATai-v1.9-windows-x64.zip`（便携/手动安装包）、`KOKATai-extension-v1.9.zip`（独立扩展包）及各自 `.sha256`。
+`package.ps1` 会调用 `npm run tauri -- build --bundles nsis`，首次使用需要联网下载 NSIS 工具链（Tauri 会缓存到 `%LOCALAPPDATA%\tauri`），完成后自动运行 `scripts\verify.ps1 -Artifacts` 校验产物。产物位于 `dist\`：
 
-### 目录结构
+- `KOKATai-v1.9-windows-x64-setup.exe`：Windows 安装包
+- `KOKATai-v1.9-windows-x64.zip`：便携/手动安装包
+- `KOKATai-extension-v1.9.zip`：独立扩展包
+- 以上文件各自的 `.sha256` 校验文件
 
-```
+<details>
+<summary><strong>目录结构</strong></summary>
+
+```text
 app/                    Vue 3 + Tauri 2 桌面端
   src/                  前端页面与组件
   src-tauri/            Tauri 壳、命令、托盘与资源
@@ -153,7 +179,28 @@ docs/                   开发日志、截图与方案文档
 reference/              上游源码（不参与发布包）
 ```
 
-版本使用 `v主版本.次版本`（例如 `v1.9`），内部构建号使用 `1.9.0`；每次发布同步更新 `VERSION`、Cargo、npm、Tauri 与扩展清单。v1.9 是 1.x 的功能冻结收官版本，之后只在明确 bug 或新需求时维护。变更记录见 [CHANGELOG.md](CHANGELOG.md)，开发记录见 [docs/DEVLOG.md](docs/DEVLOG.md)。
+</details>
+
+版本使用 `v主版本.次版本`（例如 `v1.9`），内部构建号使用 `1.9.0`；每次发布同步更新 `VERSION`、Cargo、npm、Tauri 与扩展清单。v1.9 是 1.x 的功能冻结收官版本，之后只在明确 bug 或新需求时维护。
+
+## 版本演进
+
+<details>
+<summary><strong>从 v1.3 到 v1.9：这条 1.x 主线做了什么</strong></summary>
+
+| 版本 | 重点 |
+| --- | --- |
+| v1.3 | 新猫形图标；竞品调研与概览简化方案；README 与开发文档体系化。 |
+| v1.4 | 概览默认「简洁」4 卡、「完整」8 卡；收起卡片不挂载，减少首屏工作量。 |
+| v1.5 | 拆分 ECharts 模块；完整模式专属图表按需加载。 |
+| v1.6 | NSIS 一键安装器；内置 Chromium 扩展与安装说明；设置页提供扩展入口。 |
+| v1.7 | 屏幕时间图改为原生 SVG：简洁首屏 0 个 canvas，不加载 Chart 分块，初始 JS 从 1,170,343 B 降到 664,962 B（−43.2%）。 |
+| v1.8 | 设置 › 数据加入按需数据体检、SQLite 压缩、诊断保存与备份目录入口。 |
+| v1.9 | 1.x 功能冻结收官：数据体检/压缩/诊断保存的即时反馈；新增 `verify.ps1` 与 `perf-cdp.mjs`，复测首屏性能并收口分发校验。 |
+
+性能口径：本机 WebView2 CDP 冷启动 3 次中位数；v1.9 首屏 JS 666,233 B、CSS 91,250 B、4 张卡片 / 0 canvas。详细记录与限制见 [docs/plan-v1.9.md](docs/plan-v1.9.md) 与 [docs/plan-v1.7.md](docs/plan-v1.7.md)。
+
+</details>
 
 ## 文档
 

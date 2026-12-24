@@ -82,3 +82,10 @@
 - 原生保存对话框和资源管理器打开不纳入自动 CDP 点击测试；其 IPC 路径与 v1.8 已验证能力一致，保存后的路径展示通过真实 `write_text_file` 调用和 UI 状态验证。
 - 性能测量依赖本机 WebView2/CDP，仅代表本机冷启动环境；v1.9 不改变采集器、数据层或安装器。
 - 安装包仍未代码签名；保持开源娱乐分发，不发布应用商店。
+
+## 发布后复审（2026-12-25）
+
+- 复审 README、`data_health.rs`、`scripts/verify.ps1`、`scripts/perf-cdp.mjs` 与本机安装版，未发现应用或安装器缺陷。
+- 修正 README 关于安装包内容的错误描述并重排；`perf-cdp.mjs` 增加 `--runs` / `--port` 范围校验。
+- 复审后 `scripts\verify.ps1` 全部通过（411 + 1 C# 测试、3 扩展测试）；本机安装版为 v1.9.0，SHA-256 `fac550ceb1144e316ae6db6d36dcfdb1820655f5ea5a1dd8e3821ef02de4026d`，数据与服务状态正常。
+- 应用代码与安装器未变；仅重新打包便携 ZIP（含更新后的文档）并更新 GitHub Release 附件与说明。

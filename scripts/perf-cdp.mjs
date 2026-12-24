@@ -15,8 +15,10 @@ const opt = (name, fallback) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 const exe = path.resolve(opt("--exe", path.join(root, "target", "release", "kokatai.exe")));
-const runs = Math.max(1, Number(opt("--runs", "1")));
+const runs = Number(opt("--runs", "1"));
+if (!Number.isInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer");
 const port = Number(opt("--port", "9223"));
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("--port must be an integer between 1 and 65535");
 const outFile = opt("--json", "");
 const distDir = path.resolve(opt("--dist", path.join(root, "app", "dist", "assets")));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

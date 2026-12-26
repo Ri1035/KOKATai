@@ -18,10 +18,11 @@ import { useRoute, useRouter } from "vue-router";
 import { t as tx, tn } from "../i18n";
 import { cap } from "../i18n/core";
 import { clockWord, dateRange, dateText } from "../i18n/fmt";
-import { api, dataGen, type App, type WebSite } from "../lib/api";
+import { dataGen, type App, type WebSite } from "../lib/api";
 import { state, fail } from "../lib/store";
 import { appMenu, displayName, siteMenu } from "../lib/actions";
-import { parseYmd, rangeOf, selFromQuery, selToQuery, sameSelQuery, today, ymd, type Period } from "../lib/time";
+import { addDays, dayShort, parseYmd, rangeOf, rangeShort, selFromQuery, selToQuery, sameSelQuery, today, ymd, type Period, type Sel } from "../lib/time";
+import { initPageSel, setGlobalSel } from "../lib/periodStore";
 import { hourRange, tip, tipAppRow, tipTitle, type CalloutFn, type CalloutRow } from "../lib/charts";
 import { iconColor, itemColor } from "../lib/iconColor";
 import PeriodNav from "../components/PeriodNav.vue";
@@ -94,7 +95,7 @@ function setViewMode(mode: OverviewView) {
  *  other pages: 日/周/月/年/自定义) */
 const PERIODS: Period[] = ["day", "week", "month", "year", "custom"];
 const readQuery = () => selFromQuery(route.query, "r", PERIODS, "day");
-const init = readQuery();
+const init = initPageSel(route.query, "r", PERIODS, "day");
 const period = ref<Period>(init.period);
 const anchor = ref<Date>(init.anchor);
 /** custom range: the last day (inclusive); null for 日 / 周 */
@@ -108,12 +109,24 @@ function curRange() {
   }
   return rangeFor(mode.value, anchor.value, endD.value);
 }
-const selNow = () => ({ period: period.value, anchor: anchor.value, end: period.value === "custom" ? endD.value : null });
-watch([period, anchor, endD], () => {
-  const q = selToQuery(selNow(), "r", "day", route.query);
-  if (sameSelQuery(q, route.query, "r")) return;
-  router.replace({ query: q });
-});
+const selNow = (): Sel => ({ period: period.value, anchor: anchor.value, end: period.value === "custom" ? endD.value : null });
+function applySel(s: Sel) {
+  period.value = s.period;
+  anchor.value = s.anchor;
+  endD.value = s.period === "custom" ? s.end : null;
+}
+watch(
+  [period, anchor, endD],
+  () => {
+    const cur = selNow();
+    setGlobalSel(cur);
+    if (route.path !== myPath) return;
+    const q = selToQuery(cur, "r", "day", route.query);
+    if (sameSelQuery(q, route.query, "r")) return;
+    router.replace({ query: q });
+  },
+  { immediate: true },
+);
 watch(
   () => [route.query.r, route.query.d, route.query.s, route.query.e],
   () => {
@@ -123,6 +136,7 @@ watch(
     if (ymd(q.anchor) !== ymd(anchor.value)) anchor.value = q.anchor;
     const e = q.end ? ymd(q.end) : null;
     if (e !== (endD.value ? ymd(endD.value) : null)) endD.value = q.end;
+    setGlobalSel(q);
   },
 );
 const webEnabled = computed(() => state.config?.General.IsWebEnabled ?? true);
@@ -174,22 +188,20 @@ const catNorm = ref<CatNorm | null>(null);
 const loaded = ref(false);
 const dim = ref(false);
 const iconTick = ref(0);
-/** A 屏幕时间 range: "p" = the period itself (today / this week), else a rolling window ending refDay */
-type ARange = "p" | 7 | 30 | 90 | "custom";
-const aRange = ref<ARange>("p");
-/** A 自定义: the card-local range (yyyy-MM-dd); reset with the page period like aRange */
-const aCustom = ref<{ s: string; e: string } | null>(null);
-/** daily totals fetched for an A custom range outside b.daily */
-const aExtra = ref<Map<string, number>>(new Map());
 let ticket = 0;
+let lastLoadAt = 0;
+let loadedFull = false;
 async function load(silent = false) {
   const s = ++ticket;
   const rr = curRange();
+  const full = viewMode.value === "full";
   let t: ReturnType<typeof setTimeout> | undefined;
   if (!silent) t = setTimeout(() => s === ticket && (dim.value = true), 150);
   try {
-    const d = await loadBento(rr, webEnabled.value);
+    const d = await loadBento(rr, webEnabled.value, full);
     if (s !== ticket) return;
+    lastLoadAt = Date.now();
+    loadedFull = full;
     if (rr.mode !== r.value.mode || rr.anchor !== r.value.anchor) {
       extra.value = null;
       catNorm.value = null;
@@ -227,14 +239,15 @@ function resolveIcons(d: BData) {
   Promise.allSettled([...files].map((f) => iconColor(f))).then(() => iconTick.value++);
 }
 watch(viewMode, (mode) => {
-  if (mode === "full" && d.value) resolveIcons(d.value);
+  if (mode === "full") {
+    if (!loadedFull) void load(true);
+    else if (d.value) resolveIcons(d.value);
+  }
 });
 watch(
   [period, anchor, endD],
   ([p], old) => {
     if (!old || old[0] !== p) loaded.value = false;
-    aRange.value = "p";
-    aCustom.value = null;
     load();
   },
   { immediate: true },
@@ -242,7 +255,9 @@ watch(
 watch(webEnabled, () => load(true));
 watch(
   () => state.tick,
-  () => r.value.live && load(true),
+  () => {
+    if (r.value.live && Date.now() - lastLoadAt >= 15_000) load(true);
+  },
 );
 function reload() {
   clearCaches();
@@ -309,57 +324,51 @@ const topTitle = computed(() => {
 const emptyLive = computed(() => loaded.value && r.value.live && !isWeek.value && total.value < 60);
 const goYesterday = () => (anchor.value = parseYmd(sd(ymd(today()), -1)));
 
-// ------------------------------------------------------------------ A · 屏幕时间 (area, range control)
+// ------------------------------------------------------------------ A · 屏幕时间 (synced with global period)
 const lastDays = (...ns: number[]) => ns.map((n) => ({ v: String(n), l: tx("ov.screen.days", { n }) }));
-const aOptions = computed<{ v: string; l: string }[]>(() =>
-  isRange.value
-    ? [{ v: "p", l: words.value.noun }, ...lastDays(30, 90).filter((o) => o.v !== String(rlen.value))]
-    : isWeek.value
-      ? [{ v: "p", l: tx("period.name.thisWeek") }, ...lastDays(30, 90)]
-      : [{ v: "p", l: tx(r.value.anchor === r.value.today ? "date.today" : "ov.screen.thatDay") }, ...lastDays(7, 30, 90)],
-);
-const aKey = computed(() => String(aRange.value));
-/** narrow windows: the period itself + one rolling window (+ the active one) + 自定义 — never folded into a single
- *  button, so 自定义 stays visible (audit) */
-const aShownOptions = computed(() => (vw.value >= 1200 ? aOptions.value : aOptions.value.filter((o, i) => i < 2 || o.v === aKey.value)));
-function pickA(v: string) {
-  aRange.value = v === "p" ? "p" : (Number(v) as 7 | 30 | 90);
-}
-async function pickACustom(c: { s: string; e: string }) {
-  aCustom.value = c;
-  aRange.value = "custom";
-  const len = daysBetween(c.s, c.e).length;
-  const ps = sd(c.s, -len);
-  const b = d.value;
-  if (b && ps < b.dailyStart) {
-    try {
-      const list = await api.appSeries("day", ps, c.e);
-      const m = new Map<string, number>();
-      for (const x of list) m.set(x.time.slice(0, 10), (m.get(x.time.slice(0, 10)) ?? 0) + x.seconds);
-      aExtra.value = m;
-    } catch {
-      aExtra.value = new Map();
-    }
+const aOptions = computed<{ v: string; l: string }[]>(() => [
+  { v: "today", l: tx("date.today") },
+  { v: "yesterday", l: tx("date.yesterday") },
+  ...lastDays(7, 30),
+]);
+const aKey = computed(() => {
+  const x = r.value;
+  if (period.value === "day" && x.anchor === x.today) return "today";
+  if (period.value === "day" && x.anchor === sd(x.today, -1)) return "yesterday";
+  if (period.value === "custom" && x.end === x.today) {
+    if (x.start === sd(x.today, -6)) return "7";
+    if (x.start === sd(x.today, -29)) return "30";
   }
+  return "custom";
+});
+const aCustomText = computed(() => {
+  if (aKey.value !== "custom") return "";
+  const x = r.value;
+  if (period.value === "day") return dayShort(x.anchor);
+  if (period.value === "week") return weekTitle(x);
+  if (period.value === "month") return dateText("date.m", x.start);
+  if (period.value === "year") return dateText("date.y", x.start);
+  return rangeShort({ start: parseYmd(x.start), end: parseYmd(x.end) });
+});
+const aShownOptions = computed(() => (vw.value >= 1200 ? aOptions.value : aOptions.value.filter((o, i) => i < 3 || o.v === aKey.value)));
+function pickA(v: string) {
+  const t = today();
+  if (v === "today") return applySel({ period: "day", anchor: t, end: null });
+  if (v === "yesterday") return applySel({ period: "day", anchor: addDays(t, -1), end: null });
+  const n = Number(v);
+  if (Number.isFinite(n) && n > 1) applySel({ period: "custom", anchor: addDays(t, -(n - 1)), end: t });
 }
-const hourlyA = computed(() => !isWeek.value && aRange.value === "p");
+const hourlyA = computed(() => !isWeek.value);
 const nowHour = computed(() => (r.value.live && !isWeek.value ? new Date().getHours() : 23));
 const dayVal = (day: string): number | null => {
   if (day > r.value.today) return null;
-  const v = d.value?.daily.get(day) ?? aExtra.value.get(day) ?? 0;
+  const v = d.value?.daily.get(day) ?? 0;
   return v > 0 ? v : null;
 };
 /** multi-day window: the days and the previous equal window */
 const aDays = computed(() => {
   if (hourlyA.value) return null;
-  if (aRange.value === "p") return { days: r.value.days, prev: r.value.days.map((x) => sd(x, -rlen.value)) };
-  if (aRange.value === "custom" && aCustom.value) {
-    const days = daysBetween(aCustom.value.s, aCustom.value.e);
-    return { days, prev: days.map((x) => sd(x, -days.length)) };
-  }
-  const n = aRange.value === "custom" ? 7 : aRange.value;
-  const days = daysBetween(sd(r.value.refDay, -(n - 1)), r.value.refDay);
-  return { days, prev: days.map((x) => sd(x, -n)) };
+  return { days: r.value.days, prev: r.value.days.map((x) => sd(x, -rlen.value)) };
 });
 const screen = computed(() => {
   const x = d.value;
@@ -391,11 +400,9 @@ const aStats = computed(() => {
   const full = s.days.map((day, i) => ({ v: s.apps[i], p: s.prev[i], day })).filter((x) => !(live && x.day === r.value.today));
   const cur = full.map((x) => x.v).filter((v): v is number => v != null);
   const prv = full.map((x) => x.p).filter((v): v is number => v != null);
-  // the period itself (本周 / 这 N 天): the summary's comparison; rolling / custom windows: the window sums
-  const own = aRange.value === "p";
   return {
-    total: own ? total.value : sum(s.apps.map((v) => v ?? 0)),
-    prev: own ? prevTotal.value : sum(s.prev.map((v) => v ?? 0)),
+    total: total.value,
+    prev: prevTotal.value,
     avg: cur.length ? sum(cur) / cur.length : 0,
     prevAvg: prv.length ? sum(prv) / prv.length : 0,
     rec: s.apps.filter((v) => v != null).length,
@@ -405,8 +412,7 @@ const aStats = computed(() => {
 const aDelta = computed(() => {
   if (!loaded.value) return null;
   const s = aStats.value;
-  if (hourlyA.value || aRange.value === "p") return deltaOf(s.total, s.prev, tx("cmp.total", { ref: cap(words.value.prev), dur: durShort(s.prev) }));
-  return deltaOf(s.avg, s.prevAvg, tn("ov.screen.prevAvg", screen.value.days.length, { dur: durShort(s.prevAvg) }));
+  return deltaOf(s.total, s.prev, tx("cmp.total", { ref: cap(words.value.prev), dur: durShort(s.prev) }));
 });
 /** hourly: each hour's leading app (icon row under the hour axis; null under 1m) */
 const aStrip = computed<(StripApp | null)[]>(() => {
@@ -458,7 +464,7 @@ const aFoot = computed(() => {
     return [cmp, webTotal.value >= 60 ? tx("ov.screen.webDur", { dur: durShort(webTotal.value) }) : ""].filter(Boolean).join(" · ");
   }
   const s = aStats.value;
-  const dashed = aRange.value === "p" && r.value.mode === "week" ? tx("ov.screen.dashedWeek") : tn("ov.screen.dashedDays", screen.value.days.length);
+  const dashed = r.value.mode === "week" ? tx("ov.screen.dashedWeek") : tn("ov.screen.dashedDays", screen.value.days.length);
   return [tx("ov.screen.recorded", { n: s.rec, all: s.n }), tx("ov.screen.mark"), s.prevAvg > 0 ? dashed : ""].filter(Boolean).join(" · ");
 });
 const aDesc = computed(() => {
@@ -529,7 +535,7 @@ const appByKey = computed(() => {
 });
 function openAppId(id: string | number) {
   const a = appByKey.value.get(Number(id));
-  if (a) router.push(`/app/${a.id}`);
+  if (a) router.push(`/app/${a.id}?${periodLink.value}`);
 }
 function appIdMenu(p: { id: string | number; event: MouseEvent }) {
   const a = appByKey.value.get(Number(p.id));
@@ -668,7 +674,7 @@ const siteDesc = computed(() => {
   return tx("ov.sites.desc", { period: words.value.noun });
 });
 function openSite(id: string | number) {
-  router.push(id === REST_ID ? `/apps?tab=sites&${periodLink.value}` : `/site/${id}`);
+  router.push(id === REST_ID ? `/apps?tab=sites&${periodLink.value}` : `/site/${id}?${periodLink.value}`);
 }
 function siteIdMenu(p: { id: string | number; event: MouseEvent }) {
   const s = siteById.value.get(Number(p.id));
@@ -846,20 +852,16 @@ function openHour(date: string, hour: number) {
 <template>
   <div class="ov-root" @pointerdown.capture="trackPointer">
     <Teleport to="#tb-title" defer>
+      <div class="ov-view" role="group" :aria-label="tx('ov.view.label')">
+        <button type="button" :class="{ on: viewMode === 'simple' }" :aria-pressed="viewMode === 'simple'" :title="tx('ov.view.hintSimple')" @click="setViewMode('simple')">{{ tx("ov.view.simple") }}</button>
+        <button type="button" :class="{ on: viewMode === 'full' }" :aria-pressed="viewMode === 'full'" :title="tx('ov.view.hintFull')" @click="setViewMode('full')">{{ tx("ov.view.full") }}</button>
+      </div>
       <span class="tb-t" :title="topTitle">{{ topTitle }}</span>
       <span v-if="emptyLive" class="tb-hint">{{ tx("ov.few") }} · <button type="button" class="link" @click="goYesterday">{{ tx("ov.seeYesterday") }}</button></span>
     </Teleport>
     <Teleport to="#tb-period" defer>
       <PeriodNav v-model:period="period" v-model:anchor="anchor" v-model:end="endD" :periods="PERIODS" hotkeys size="sm" />
     </Teleport>
-
-    <div class="ov-bar">
-      <div class="ov-view" role="group" :aria-label="tx('ov.view.label')">
-        <button type="button" :class="{ on: viewMode === 'simple' }" :aria-pressed="viewMode === 'simple'" @click="setViewMode('simple')">{{ tx("ov.view.simple") }}</button>
-        <button type="button" :class="{ on: viewMode === 'full' }" :aria-pressed="viewMode === 'full'" @click="setViewMode('full')">{{ tx("ov.view.full") }}</button>
-      </div>
-      <span class="ov-view-hint">{{ viewMode === "simple" ? tx("ov.view.hintSimple") : tx("ov.view.hintFull") }}</span>
-    </div>
 
     <div ref="ovEl" class="ov" :class="[layout, { dim, compact, noweb: !webEnabled, simple: viewMode === 'simple' }]" :style="viewMode === 'full' ? rowsStyle : undefined">
       <!-- A · 屏幕时间 -->
@@ -870,7 +872,15 @@ function openHour(date: string, hour: number) {
           <span v-if="loaded && !hourlyA && aStats.avg > 0" class="avg tnum">{{ tx("apps.avg", { dur: durShort(aStats.avg) }) }}</span>
         </template>
         <template #right>
-          <CardRange :options="aShownOptions" :value="aKey" :custom="aRange === 'custom' ? aCustom : null" @pick="pickA" @custom="pickACustom" />
+          <CardRange
+            :options="aShownOptions"
+            :value="aKey"
+            :custom="aKey === 'custom' ? { s: r.start, e: r.refDay } : null"
+            :prefill="{ s: r.start, e: r.refDay }"
+            :custom-text="aCustomText"
+            @pick="pickA"
+            @select="applySel"
+          />
         </template>
         <Skeleton v-if="!loaded" height="100%" :radius="6" />
         <Fill v-else v-slot="{ h }">
@@ -921,11 +931,12 @@ function openHour(date: string, hour: number) {
           :live="r.live"
           :empty-text="noneText"
           @open="(to: string) => router.push(to)"
+          @reload="reload"
         />
       </BCard>
 
       <!-- E · 时段热力 -->
-      <HeatCard v-if="viewMode === 'full'" class="ce" :r="r" :page-period="period" :web-enabled="webEnabled" :tick="state.tick" @hour="onHeatHour" @open="(to: string) => router.push(to)" @menu="onHeatMenu" @need="(v: number) => (heatNeed = v)" />
+      <HeatCard v-if="viewMode === 'full'" class="ce" :r="r" :page-period="period" :web-enabled="webEnabled" :tick="state.tick" @hour="onHeatHour" @open="(to: string) => router.push(to)" @menu="onHeatMenu" @select="applySel" @need="(v: number) => (heatNeed = v)" />
 
       <!-- F · 网站 -->
       <BCard v-if="viewMode === 'full'" class="cf" :title="tx('common.sites')" :description="siteDesc" :foot="siteFoot.foot" :foot-sub="siteFoot.sub">
@@ -991,18 +1002,6 @@ function openHour(date: string, hour: number) {
   flex-direction: column;
   background: var(--background);
 }
-.ov-bar {
-  flex: none;
-  width: 100%;
-  max-width: var(--page-max);
-  margin: 0 auto;
-  padding: 10px 12px 0;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 34px;
-}
 .ov-view {
   flex: none;
   display: inline-flex;
@@ -1013,10 +1012,11 @@ function openHour(date: string, hour: number) {
   border: 1px solid var(--card-border);
   border-radius: 6px;
   background: var(--muted);
+  -webkit-app-region: no-drag;
 }
 .ov-view button {
   all: unset;
-  padding: 0 10px;
+  padding: 0 8px;
   font-size: 11px;
   line-height: 18px;
   border-radius: 4px;
@@ -1036,14 +1036,6 @@ function openHour(date: string, hour: number) {
 .ov-view button:focus-visible {
   outline: 2px solid var(--primary-text);
   outline-offset: 1px;
-}
-.ov-view-hint {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  color: var(--muted-foreground);
 }
 .ov {
   flex: 1 1 auto;
@@ -1082,11 +1074,6 @@ function openHour(date: string, hour: number) {
     "a a a a a a a i i i i i"
     "d d d d d d d b b b b b";
   grid-template-rows: repeat(2, minmax(0, 1fr));
-}
-@media (max-width: 1099px) {
-  .ov-view-hint {
-    display: none;
-  }
 }
 /* 时段热力 with many rows: grid-template-rows comes inline from rowsStyle (need-based) */
 .ov.dim {

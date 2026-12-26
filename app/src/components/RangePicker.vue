@@ -41,7 +41,7 @@ import { useWindowWidth } from "./apps/useWindowWidth";
 import { Button, IconButton } from "./ui";
 import MonthGrid from "./ui/MonthGrid.vue";
 
-export type PresetKey = "7d" | "30d" | "thisMonth" | "lastMonth" | "thisYear" | "lastYear" | "all";
+export type PresetKey = "today" | "yesterday" | "7d" | "30d" | "thisMonth" | "lastMonth" | "thisYear" | "lastYear" | "all";
 
 const props = withDefaults(
   defineProps<{
@@ -59,7 +59,7 @@ const props = withDefaults(
     start: null,
     end: null,
     allowed: () => ["day", "week", "month", "year", "custom"],
-    presets: () => ["7d", "30d", "thisMonth", "lastMonth", "thisYear", "lastYear"],
+    presets: () => ["today", "yesterday", "7d", "30d", "thisMonth", "lastMonth", "thisYear", "lastYear"],
     allStart: () => MIN_DATE,
     cancelable: true,
   },
@@ -80,11 +80,17 @@ const oneMonth = computed(() => narrow.value || props.single);
 // ---- presets
 function presetLabel(k: PresetKey): string {
   if (k === "all") return tx("period.all");
+  if (k === "today") return tx("date.today");
+  if (k === "yesterday") return tx("date.yesterday");
   return k === "7d" || k === "30d" ? tn("period.lastDays", parseInt(k)) : tx(`period.name.${k}`);
 }
 function presetRange(k: PresetKey): [Date, Date] {
   const t = hi.value;
   switch (k) {
+    case "today":
+      return [t, t];
+    case "yesterday":
+      return [addDays(t, -1), addDays(t, -1)];
     case "7d":
       return [addDays(t, -6), t];
     case "30d":
@@ -120,11 +126,18 @@ function finish(s: Date, e: Date) {
   const [a, b] = s <= e ? [s, e] : [e, s];
   emit("apply", normalize(a, b, props.allowed));
 }
+function confirmPick() {
+  if (!dStart.value) return;
+  const end = dEnd.value ?? dStart.value;
+  picking.value = false;
+  finish(dStart.value, end);
+}
 function pick(d: Date) {
   if (d < lo.value || d > hi.value) return;
   if (!picking.value || !dStart.value) {
     dStart.value = d;
     dEnd.value = null;
+    hover.value = d;
     picking.value = true;
     focus.value = d;
     return;
@@ -179,10 +192,15 @@ onMounted(() => {
 const footer = computed(() => {
   const s = dStart.value;
   if (!s) return { text: tx("period.pickStart"), muted: true };
-  const e = picking.value ? hover.value : dEnd.value;
-  if (!e) return { text: tx("period.pickEnd", { a: periodLabel("custom", s, s) }), muted: true };
+  if (picking.value) {
+    const e = hover.value;
+    if (!e || sameDay(s, e)) return { text: tx("period.pickEndOrOk", { a: periodLabel("custom", s, s) }), muted: false };
+    const [a, b] = s <= e ? [s, e] : [e, s];
+    return { text: tn("period.rangeDays", spanDays({ start: a, end: b }), { range: periodLabel("custom", a, b) }), muted: true };
+  }
+  const e = dEnd.value ?? s;
   const [a, b] = s <= e ? [s, e] : [e, s];
-  return { text: tn("period.rangeDays", spanDays({ start: a, end: b }), { range: periodLabel("custom", a, b) }), muted: picking.value };
+  return { text: tn("period.rangeDays", spanDays({ start: a, end: b }), { range: periodLabel("custom", a, b) }), muted: false };
 });
 </script>
 
@@ -226,7 +244,10 @@ const footer = computed(() => {
       </div>
       <div class="ft">
         <span class="sum tnum" :class="{ muted: footer.muted }" aria-live="polite">{{ footer.text }}</span>
-        <Button v-if="cancelable" size="sm" variant="ghost" @click="emit('cancel')">{{ tx('common.cancel') }}</Button>
+        <div class="ft-act">
+          <Button v-if="cancelable" size="sm" variant="ghost" @click="emit('cancel')">{{ tx('common.cancel') }}</Button>
+          <Button size="sm" variant="primary" :disabled="!dStart" @click="confirmPick">{{ tx('common.ok') }}</Button>
+        </div>
       </div>
     </div>
   </div>
@@ -281,6 +302,12 @@ const footer = computed(() => {
   min-height: var(--h-sm);
   padding-top: 6px;
   border-top: 1px solid var(--border);
+}
+.ft-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
 }
 .sum {
   font-size: var(--fs-sm);

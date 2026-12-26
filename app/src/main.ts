@@ -66,8 +66,8 @@ boot()
     logError("boot failed", e);
   })
   .finally(() => {
-    // Start page from settings (0 overview, 1 统计 → apps, 2 详细 → apps, 3 categories).
-    const start = ["/", "/apps", "/apps", "/categories"][state.config?.General.StartPage ?? 0] ?? "/";
+    // Start page from settings (0 overview, 1 apps, 2 sites, 3 categories).
+    const start = ["/", "/apps?tab=apps", "/apps?tab=sites", "/categories"][state.config?.General.StartPage ?? 0] ?? "/";
     if (location.hash === "" || location.hash === "#/") router.replace(start);
     const app = createApp(App);
     app.config.errorHandler = (err, _vm, info) => {

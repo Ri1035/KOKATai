@@ -2345,5 +2345,13 @@
   "winRule.match_other": "{n} windows match, {dur} in total",
   "winRule.none": "No window matches yet",
   "winRule.note": "Applies to past and future time. {app}’s own time doesn’t change",
-  "winRule.title": "Sort by window title"
+  "winRule.title": "Sort by window title",
+  "cats.starter.apply": "Apply",
+  "cats.starter.ask": "Apply starter categories",
+  "cats.starter.btn": "Apply starter categories",
+  "cats.starter.btnShort": "Presets",
+  "cats.starter.done": "Starter categories applied",
+  "cats.starter.nothing": "Starter categories and rules are already set up",
+  "period.goYesterday": "Switch to yesterday",
+  "period.pickEndOrOk": "{a} · 1 day (click OK or pick end date)"
 }

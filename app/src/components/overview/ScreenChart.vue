@@ -195,12 +195,27 @@ const paths = computed(() => {
     flush();
     return d;
   };
+  // Isolated single points (n === 1 or surrounded by gaps): SVG line `M x y` without `L` draws nothing,
+  // so expose them as explicit visible markers (and a subtle bar when n === 1).
+  const isolated = (vals: (number | null | undefined)[]) => {
+    const out: { i: number; x: number; y: number; v: number }[] = [];
+    for (let i = 0; i < n.value; i++) {
+      const v = vals[i];
+      if (v == null || v <= 0) continue;
+      const hasPrev = i > 0 && vals[i - 1] != null;
+      const hasNext = i + 1 < n.value && vals[i + 1] != null;
+      if (!hasPrev && !hasNext) out.push({ i, x: xAt(i), y: yAt(v), v });
+    }
+    return out;
+  };
   return {
     apps: line(props.apps),
     appsArea: area(props.apps),
+    appsSingle: isolated(props.apps),
     web: hasWeb.value ? line(props.web) : "",
     webArea: hasWeb.value ? area(props.web) : "",
     prev: props.prev.some((v) => (v ?? 0) > 0) ? line(props.prev) : "",
+    prevSingle: isolated(props.prev),
   };
 });
 const shadeBands = computed(() => {
@@ -338,8 +353,19 @@ function onClick(ev: MouseEvent) {
           stroke-width="2"
         />
         <path v-if="paths.prev" :d="paths.prev" fill="none" :stroke="colors.prev" stroke-width="1.25" :stroke-dasharray="dash" stroke-linejoin="round" />
+        <circle v-for="p in paths.prevSingle" :key="'ps' + p.i" :cx="p.x" :cy="p.y" r="2.5" :fill="colors.prev" />
         <path v-if="paths.appsArea" :d="paths.appsArea" :fill="colors.area1" />
+        <rect
+          v-if="!hourly && n === 1 && paths.appsSingle.length === 1"
+          :x="paths.appsSingle[0].x - 16"
+          :y="paths.appsSingle[0].y"
+          width="32"
+          :height="Math.max(2, geom.bottom - paths.appsSingle[0].y)"
+          rx="4"
+          :fill="colors.area1"
+        />
         <path v-if="paths.apps" :d="paths.apps" fill="none" :stroke="colors.c1" stroke-width="2" stroke-linejoin="round" />
+        <circle v-for="p in paths.appsSingle" :key="'as' + p.i" :cx="p.x" :cy="p.y" r="3.5" :fill="colors.c1" :stroke="colors.card" stroke-width="1.5" />
         <template v-if="hourly && hasWeb">
           <path v-if="paths.webArea" :d="paths.webArea" :fill="colors.area2" />
           <path v-if="paths.web" :d="paths.web" fill="none" :stroke="colors.web" stroke-width="1" stroke-linejoin="round" />

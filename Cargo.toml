@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/tai-core", "app/src-tauri"]
 
 [workspace.package]
-version = "1.9.0"
+version = "2.0.0"
 edition = "2021"
 license = "MIT"
 rust-version = "1.85"
@@ -62,7 +62,7 @@ features = [
 lto = true
 codegen-units = 1
 strip = true
-opt-level = "s"
+opt-level = 3
 
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3

@@ -167,15 +167,25 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+let scratchCanvas: HTMLCanvasElement | null = null;
+let scratchCtx: CanvasRenderingContext2D | null = null;
+function getScratch(): CanvasRenderingContext2D | null {
+  if (!scratchCanvas) {
+    scratchCanvas = document.createElement("canvas");
+    scratchCanvas.width = scratchCanvas.height = SIZE;
+    scratchCtx = scratchCanvas.getContext("2d", { willReadFrequently: true });
+  }
+  return scratchCtx;
+}
+
 async function extract(file: string): Promise<string | null> {
   const src = iconUrl(file);
   if (!src) return null;
   const img = await loadImage(src);
   if (!img.naturalWidth || !img.naturalHeight) throw new Error("empty icon"); // AppIcon shows the letter avatar
-  const c = document.createElement("canvas");
-  c.width = c.height = SIZE;
-  const g = c.getContext("2d", { willReadFrequently: true });
+  const g = getScratch();
   if (!g) return null;
+  g.clearRect(0, 0, SIZE, SIZE);
   g.drawImage(img, 0, 0, SIZE, SIZE);
   return dominantColor(g.getImageData(0, 0, SIZE, SIZE).data); // throws SecurityError when tainted
 }

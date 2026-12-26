@@ -2,6 +2,50 @@
 
 版本规则：`VERSION` 采用 `v主版本.次版本`（如 v1.0、v1.1），次版本逢 10 进 1（v1.9 之后为 v2.0），不出现三段式版本号。
 
+## v2.0 — 2026-12-26
+
+体验重构与性能/内存专项治理版：建立全局单一时间源实现全页与跨页联动，修复选 1 天空白图与新增「昨天」快捷选择，提供一键套用常用分类预设，集中修复 6 项实测界面与统计口径缺陷，并在 Rust 与 WebView2 层落地两级后台内存治理（托盘静默常驻总内存降至 6.4 MB）。保持数据库 schema 兼容与本地优先原则，不新增运行依赖，不引入专注会话/番茄钟。
+
+### 新增与变更
+
+- **全局单一时间源与全页/跨页联动**：
+  - 新增 `app/src/lib/periodStore.ts` 维护全局共享周期状态（`period` / `anchor` / `end`），顶部导航在「概览 / 明细 / 分类 / 分类成员」之间切换自动保持当前时间选择。
+  - `app/src/pages/Overview.vue` 移除「屏幕时间」卡片独立时间状态，卡片右上角「今天 / 昨天 / 7天 / 30天 / 自定义」直接驱动全局周期，修改任意时间时全页全部卡片同步联动；进入应用/网站详情时保留当前周期。
+  - `app/src/components/overview/HeatCard.vue` 移除 `localStorage` 跨重启锁死范围的行为（保留「时长 / 应用 / 网站」视图偏好），跟随全局周期并支持卡片内联动切换整页。
+- **单日渲染修复、「昨天」快捷选择与确认交互**：
+  - 修复在自定义区间或卡片内选择单个日期（1 天）时走按天折线（`n = 1`）导致图表空白的问题：单日自动走 24 小时视图，同时 `app/src/components/overview/ScreenChart.vue` 补齐 `n = 1` 与孤立数据点的显式圆点/柔和柱底兜底渲染。
+  - `app/src/components/RangePicker.vue` 预设栏顶部新增「今天」「昨天」，选择起始日后底部即时预览单日状态并提供明确「确定」按钮（保留二次点击快速确认区间的手势）。
+  - `app/src/components/PeriodNav.vue` 顶部栏与单月日历弹窗底部新增「昨天」与「今天」（查看历史日期时一键返回今日）快捷按钮。
+- **一键套用常用分类预设**：
+  - `crates/tai-core/src/cat_io.rs` 新增 `apply_starter_categories(db, dry_run)` 与中英文常用分类模板（应用 7 类、网站 6 类、200 条通配符规则），支持干跑预览且绝不覆盖已有分类/规则或已归类记录，不创建幽灵应用行；新增单元测试 `starter_categories_dry_run_and_apply_preserves_existing`。
+  - `app/src-tauri/src/commands.rs`、`app/src-tauri/src/lib.rs`、`app/src/lib/api.ts`、`app/src/lib/starterCategories.ts` 接入预览确认流；概览「分类」卡片（0 分类空态）与分类页提供「一键套用常用分类」入口。
+- **6 项实测 Bug / UX 修复**：
+  - `app/src/components/overview/AppBump.vue`：右侧标签防重叠算法补充上下边界钳制与等比间距压缩，修复顶部第一名被裁切。
+  - `app/src/components/overview/insights.ts`：实时今日「今天到现在」统一从 `00:00` 起算，消除与屏幕时间/分类/应用排行同屏时长矛盾。
+  - `app/src/pages/Overview.vue` & `app/src/components/TopBar.vue`：「简洁 / 完整」切换移入顶部栏标题区，释放 34px 纵向网格空间。
+  - `app/src/components/overview/AppRank.vue`：优化窄列名称与进度条列宽比例，减少应用名截断。
+  - `app/src/pages/Settings.vue` & `app/src/main.ts`：清理新版概览已废弃的两个无用配置 UI 行（保留配置字段读写以兼容旧版），修复启动页选「网站」未切到网站标签页的问题。
+- **Rust 优先的性能与内存治理**：
+  - `Cargo.toml` Release Profile 改为 `opt-level = 3`（优先运行性能）。
+  - `crates/tai-core/src/db.rs`：SQLite `cache_size` 调优至 8 MiB + `temp_store = MEMORY`，退出时执行 `PRAGMA optimize`；`Db::release_memory()` 同步清空 4 份 Rust 查询内存备忘并补充单元测试 `release_memory_drops_memos_and_keeps_data`。
+  - `app/src-tauri/tauri.conf.json`、`app/src-tauri/src/page.rs`、`app/src-tauri/src/lib.rs`：开机 `--selfStart` 时通过 `create: false` 延迟建窗，未打开界面不启动 WebView2；隐藏窗口到托盘时立即将 WebView2 设为低内存目标（`ICoreWebView2_19::SetMemoryUsageTargetLevel(LOW)`）、1.5 秒后挂起（`ICoreWebView2_3::TrySuspend`）、清空数据库缓存并裁剪宿主进程工作集（`SetProcessWorkingSetSize`）；后台托盘连续空闲 3 分钟自动销毁隐藏 WebView2 窗口（退出全部 `msedgewebview2.exe` 子进程），再次点击托盘按需重建。
+  - 前端：`app/src/lib/store.ts` 增加隐藏后 15 秒内存释放回调注册，`load.ts` / `HeatCard.vue` 缩紧缓存上限并在后台释放；简洁模式跳过 18 路网站访问与时段矩阵查询；`Overview.vue` 后台实时刷新节流（≥ 15s）；`iconColor.ts` 复用单个 32×32 canvas。
+- **版本与文档**：
+  - 版本更新为 `VERSION` `v2.0`、`Cargo.toml` workspace `2.0.0`、`app/package.json` 与 `app/package-lock.json` `2.0.0`、`app/src-tauri/tauri.conf.json` `2.0.0`、扩展清单 `2.0`。
+  - 新增 `docs/plan-v2.0.md`、`docs/screenshot-v2.0.png`；同步更新 `README.md`、`docs/DEVLOG.md`、`KOKATai-重写方案.md`、`scripts/package.ps1` 与中英文文案（`app/locales/zh-CN.json`、`app/locales/en.json`）。
+
+### 验证摘要
+
+- `scripts/verify.ps1`：通过；版本 `v2.0 / 2.0.0 / extension 2.0`，locale 2150 逻辑键（zh 2150 / en 2355）占位符平衡，`npm run build` 通过（1166 modules），`cargo test --workspace` 413 passed（412 `tai-core` + 1 C# 兼容测试），0 failed，7 ignored；扩展 Node 测试 3 passed，0 failed。
+- 端到端真实数据副本 CDP（1440×900）：单日 `12/3` 选择与 24h 渲染、「昨天 / 今天」快捷联动、概览 ↔ 明细 ↔ 分类跨页保持、`AppBump` 零裁切（`minRelTop = 7 px`）、常用分类预览与套用（13 类 / 200 规则 / 73 应用 + 59 网站即时归类）、设置页清理全部通过，`errors=[]`。
+- 性能与内存（对比 v1.9 基线）：托盘常驻/`--selfStart` 进程树总内存由 547.0 MB 工作集（503.3 MB 私有，7 进程）降至 **6.4 MB 工作集（4.3 MB 私有，1 进程，−98.8%）**；关闭窗口进托盘 6 秒后宿主工作集由 37.5 MB 降至 **2.2 MB（−94.1%）**，进程树总私有内存由 567.7 MB 降至 **333.0 MB（−41.3%）**；简洁模式 3 次冷启动 CDP 中位数 718 → **655 ms（−8.8%）**，宿主工作集 42.4 → **39.1 MB（−7.9%）**，4 卡片 / 0 canvas 保持。
+- 截图 `docs/screenshot-v2.0.png`（1440×900，215,998 B，SHA-256 `c1e51160c7aef6659a62b77e78fa36f64856264257c33ac6f095644503c25941`）已人工核对；安装与卸载验证见 `docs/DEVLOG.md`。
+
+### 已知限制
+
+- 窗口在托盘空闲满 3 分钟自动回收 WebView2 后，下次点击托盘图标约需 0.5–0.7 秒重建界面；处于 CDP 调试（`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）或关闭托盘图标模式时禁用空闲销毁。
+- 一键套用常用分类仅补充未归类条目与缺失规则，不会覆盖已有分类或手工归类。
+
 ## v1.9 — 2026-12-25
 
 1.x 功能冻结收官版：设置 › 数据区补齐操作反馈，发布/验证流程脚本化，完成首屏性能复测与分发校验收口；不新增功能模块，不改数据库 schema、采集器、扩展协议与安装器，保留全部既有功能，不加入专注会话/番茄钟，不上架应用商店。

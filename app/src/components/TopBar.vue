@@ -152,8 +152,13 @@ const closeTip = computed(() => (state.config?.General.ShowTrayIcon === false ? 
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* keep compact inline toggles (e.g. overview simple/full switch) crisp inside #tb-title */
+.tb-title > :deep(.ov-view) {
+  flex: none;
+  overflow: visible;
+}
 /* the line before the title: part of it, so it goes when a page hides its title */
-.tb-title > :deep(:first-child) {
+.tb-title > :deep(:first-child:not(.ov-view)) {
   padding-left: 9px;
   background: linear-gradient(var(--border), var(--border)) 0 50% / 1px 14px no-repeat;
 }

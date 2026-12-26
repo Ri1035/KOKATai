@@ -5,7 +5,7 @@
 import { computed, ref } from "vue";
 import { t } from "../../i18n";
 import { dateText } from "../../i18n/fmt";
-import { parseYmd, rangeShort, ymd, type Period } from "../../lib/time";
+import { parseYmd, rangeShort, ymd, type Period, type Sel } from "../../lib/time";
 import { Popover } from "../ui";
 import RangePicker from "../RangePicker.vue";
 
@@ -18,24 +18,36 @@ const props = withDefaults(
     options: RangeOpt[];
     /** current key; "custom" = the custom range */
     value: string;
-    /** the active custom range (yyyy-MM-dd), shown as the option label */
+    /** the active custom range (yyyy-MM-dd), shown as the option label when value === "custom" */
     custom: { s: string; e: string } | null;
+    /** optional prefill range for the picker even when a preset option is active */
+    prefill?: { s: string; e: string } | null;
+    /** optional override label when value === "custom" */
+    customText?: string;
+    /** periods RangePicker may normalize to */
+    allowed?: Period[];
     /** fold into one button that opens the picker (narrow cards) */
     folded?: boolean;
   }>(),
-  { folded: false },
+  { folded: false, prefill: null, customText: "", allowed: () => ["day", "week", "month", "year", "custom"] },
 );
-const emit = defineEmits<{ pick: [v: string]; custom: [r: { s: string; e: string }] }>();
+const emit = defineEmits<{ pick: [v: string]; custom: [r: { s: string; e: string }]; select: [sel: Sel] }>();
 const open = ref(false);
-const ALLOWED: Period[] = ["custom"];
-const customLabel = computed(() => (props.value === "custom" && props.custom ? rangeShort({ start: parseYmd(props.custom.s), end: parseYmd(props.custom.e) }) : t("period.unit.custom")));
+const activeSpan = computed(() => props.custom ?? props.prefill);
+const customLabel = computed(() => {
+  if (props.value !== "custom") return t("period.unit.custom");
+  if (props.customText) return props.customText;
+  if (props.custom) return rangeShort({ start: parseYmd(props.custom.s), end: parseYmd(props.custom.e) });
+  return t("period.unit.custom");
+});
 const foldedLabel = computed(() => (props.value === "custom" ? customLabel.value : props.options.find((o) => o.v === props.value)?.l ?? t("period.unit.custom")));
 const pickTitle = computed(() =>
   props.value === "custom" && props.custom
     ? `${t("period.isoRange", { a: dateText("date.iso", props.custom.s), b: dateText("date.iso", props.custom.e) })} · ${t("period.pickDates")}`
     : t("period.pickAny"),
 );
-function apply(sel: { anchor: Date; end: Date | null }, close: () => void) {
+function apply(sel: Sel, close: () => void) {
+  emit("select", sel);
   emit("custom", { s: ymd(sel.anchor), e: ymd(sel.end ?? sel.anchor) });
   close();
 }
@@ -61,9 +73,9 @@ function apply(sel: { anchor: Date; end: Date | null }, close: () => void) {
     </template>
     <template #default="{ close }">
       <RangePicker
-        :start="custom ? parseYmd(custom.s) : null"
-        :end="custom ? parseYmd(custom.e) : null"
-        :allowed="ALLOWED"
+        :start="activeSpan ? parseYmd(activeSpan.s) : null"
+        :end="activeSpan ? parseYmd(activeSpan.e) : null"
+        :allowed="allowed"
         single
         @apply="(sel) => apply(sel, close)"
         @cancel="close"

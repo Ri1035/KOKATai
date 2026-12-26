@@ -12,6 +12,7 @@ import { useRoute, useRouter } from "vue-router";
 import { t as tx } from "../i18n";
 import { dateRange, dateText } from "../i18n/fmt";
 import { rangeOf, rangeShort, sameSelQuery, selFromQuery, selToQuery, today, weekStart, ymd, type Period, type Sel } from "../lib/time";
+import { initPageSel, setGlobalSel } from "../lib/periodStore";
 import { loadPrefs, readListState, tabKind, type CatalogTab } from "../lib/catalog";
 import { hideTip } from "../lib/charts";
 import PeriodNav from "../components/PeriodNav.vue";
@@ -30,19 +31,24 @@ const myPath = route.path;
 // ------------------------------------------------------------------ period (URL ?p=&d= · ?p=custom&s=&e=)
 const PERIODS: Period[] = ["day", "week", "month", "year", "custom"];
 const readQuery = () => selFromQuery(route.query, "p", PERIODS, "day");
-const init = readQuery();
+const init = initPageSel(route.query, "p", PERIODS, "day");
 const period = ref<Period>(init.period);
 const anchor = ref<Date>(init.anchor);
 /** custom: last day (inclusive); fixed periods: null */
 const endD = ref<Date | null>(init.end);
 const sel = computed<Sel>(() => ({ period: period.value, anchor: anchor.value, end: period.value === "custom" ? endD.value : null }));
 
-watch(sel, (s) => {
-  if (route.path !== myPath) return;
-  const q = selToQuery(s, "p", "day", route.query);
-  if (sameSelQuery(q, route.query, "p")) return;
-  router.replace({ query: q });
-});
+watch(
+  sel,
+  (s) => {
+    setGlobalSel(s);
+    if (route.path !== myPath) return;
+    const q = selToQuery(s, "p", "day", route.query);
+    if (sameSelQuery(q, route.query, "p")) return;
+    router.replace({ query: q });
+  },
+  { immediate: true },
+);
 watch(
   () => [route.query.p, route.query.d, route.query.s, route.query.e],
   () => {
@@ -52,6 +58,7 @@ watch(
     if (ymd(q.anchor) !== ymd(anchor.value)) anchor.value = q.anchor;
     const e = q.end ? ymd(q.end) : null;
     if (e !== (endD.value ? ymd(endD.value) : null)) endD.value = q.end;
+    setGlobalSel(q);
   },
 );
 

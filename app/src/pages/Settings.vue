@@ -147,9 +147,6 @@ const language = computed({
   get: () => languages.value.find((o) => o.value === cfg.value?.General.Language)?.value ?? "",
   set: (v) => (cfg.value!.General.Language = v),
 });
-const range = (n: number): SelectOption<number>[] => Array.from({ length: n }, (_, i) => ({ value: i, label: String(i + 1) }));
-const FREQ = range(10); // C# GeneralModel Options "1..10" (stored as index 0–9)
-const MORE = range(30);
 const awayMinutes = computed<SelectOption<number>[]>(() => [1, 3, 5, 10, 15, 30].map((n) => ({ value: n, label: t("common.nMin", { n }) })));
 
 const ZOOMS: SegOption<number>[] = [100, 110, 125].map((v) => ({ value: v, label: `${v}%` }));
@@ -205,7 +202,6 @@ const SECTIONS = [
   { id: "appearance", icon: "sun" },
   { id: "startup", icon: "power" },
   { id: "live", icon: "monitor" },
-  { id: "overview", icon: "home" },
   { id: "web", icon: "globe" },
   { id: "behavior", icon: "eyeoff" },
   { id: "reminders", icon: "bell" },
@@ -220,7 +216,6 @@ const SECTION_ACCENT: Record<SectionId, string> = {
   appearance: "var(--chart-6)",
   startup: "var(--chart-5)",
   live: "var(--chart-7)",
-  overview: "var(--chart-1)",
   web: "var(--web)",
   behavior: "var(--chart-3)",
   reminders: "var(--chart-6)",
@@ -891,20 +886,6 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
           </SettingRow>
           <SettingRow v-if="live.Strip || live.Panel" icon="lock" :label="t('set.live.lock')" :description="t('set.live.lock.d')" :keywords="t('set.live.strip.kw')">
             <template #control><Switch :model-value="live.Locked" size="sm" @update:model-value="(v) => setLive({ Locked: v })" /></template>
-          </SettingRow>
-        </SettingSection>
-
-        <!-- 概览 -->
-        <SettingSection id="overview" :accent="SECTION_ACCENT.overview" :title="t('set.sec.overview')" :description="t('set.desc.overview')" :footer="t('set.foot.overview')">
-          <SettingRow icon="grid" :label="t('set.frequent')" :description="t('set.frequent.d')" :keywords="t('set.frequent.kw')">
-            <template #control>
-              <Select v-model="cfg.General.IndexPageFrequentUseNum" :options="FREQ" size="sm" :width="64" placement="bottom-end" />
-            </template>
-          </SettingRow>
-          <SettingRow icon="list" :label="t('set.topApps')" :description="t('set.topApps.d')" :keywords="t('set.topApps.kw')">
-            <template #control>
-              <Select v-model="cfg.General.IndexPageMoreNum" :options="MORE" size="sm" :width="64" placement="bottom-end" />
-            </template>
           </SettingRow>
         </SettingSection>
 

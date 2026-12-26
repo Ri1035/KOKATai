@@ -32,10 +32,12 @@ const emit = defineEmits<{
   "update:kind": [k: CatalogKind];
   open: [catId: number];
   create: [];
+  starter: [];
   edit: [catId: number];
   remove: [catId: number];
   drop: [p: { to: number; drag: DragMembers }];
 }>();
+const noCats = computed(() => props.counts.app === 0 && props.counts.site === 0);
 
 const q = ref("");
 const W = computed(() => catWords(props.sel));
@@ -142,6 +144,7 @@ const rowStyle = computed(() => ({
       <Segmented v-model="kindModel" :options="kindOpts" />
       <SearchInput v-model="q" class="srch" size="sm" :placeholder="tx(`cats.list.search.${kind}`)" :debounce="120" />
       <span class="sp" />
+      <Button size="sm" :variant="noCats ? 'primary' : 'ghost'" :title="tx('cats.starter.btn')" @click="emit('starter')">{{ tx("cats.starter.btnShort") }}</Button>
       <Button size="sm" icon="plus" @click="emit('create')">{{ tx("cats.list.new") }}</Button>
     </div>
     <div class="lsub">

@@ -2140,5 +2140,13 @@
   "winRule.match_other": "符合 {n} 个窗口，一共 {dur}",
   "winRule.none": "现在没有窗口符合",
   "winRule.note": "以前和以后的时间都算进这个分类，{app} 的时长不变",
-  "winRule.title": "按窗口标题归类"
+  "winRule.title": "按窗口标题归类",
+  "cats.starter.apply": "套用",
+  "cats.starter.ask": "套用常用分类",
+  "cats.starter.btn": "一键套用常用分类",
+  "cats.starter.btnShort": "常用模板",
+  "cats.starter.done": "已套用常用分类",
+  "cats.starter.nothing": "常用分类与规则已全部存在",
+  "period.goYesterday": "切换到昨天",
+  "period.pickEndOrOk": "{a} · 1 天（点确定或再选结束日）"
 }

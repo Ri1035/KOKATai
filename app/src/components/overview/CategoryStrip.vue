@@ -10,6 +10,7 @@ import type { AppUsage, CategoryTotal, SiteAppUsage, WindowUsage } from "../../l
 import { state } from "../../lib/store";
 import { displayName, siteName } from "../../lib/actions";
 import { titleCode, windowsOf } from "../../lib/categories";
+import { runStarterCategories } from "../../lib/starterCategories";
 import { hexToOklch, oklch } from "../../lib/palette";
 import { esc, hideTip, showTip, textPx, tip, tipDivider, tipRow } from "../../lib/charts";
 import AppIcon from "../AppIcon.vue";
@@ -47,7 +48,18 @@ const props = defineProps<{
   live: boolean;
   emptyText: string;
 }>();
-const emit = defineEmits<{ open: [to: string] }>();
+const emit = defineEmits<{ open: [to: string]; reload: [] }>();
+const starterBusy = ref(false);
+const hasNoDefs = computed(() => props.defs.length === 0);
+async function onStarter() {
+  if (starterBusy.value) return;
+  starterBusy.value = true;
+  try {
+    if (await runStarterCategories()) emit("reload");
+  } finally {
+    starterBusy.value = false;
+  }
+}
 
 const root = ref<HTMLElement>();
 const { w: W, h: H } = useSize(root);
@@ -413,9 +425,10 @@ const ariaOf = (r: Row) => `${r.name} ${tot(r.x)} ${word(r)}`;
         <div v-if="lowLine" class="cs-low">{{ t("ov.cats.low", { dur: tot(total) }) }}</div>
         <div class="cs-sp" />
         <div v-if="footer.text" class="cs-foot">
-          <span v-if="footText" class="cs-ft">{{ footText }}</span>
+          <button v-if="hasNoDefs" type="button" class="cs-starter" :disabled="starterBusy" @click="onStarter">{{ t("cats.starter.btn") }}</button>
+          <span v-else-if="footText" class="cs-ft">{{ footText }}</span>
           <template v-if="footer.link">
-            <span v-if="footText" class="cs-dot">·</span>
+            <span v-if="hasNoDefs || footText" class="cs-dot">·</span>
             <button type="button" class="cs-go" @click="emit('open', '/categories')">{{ footer.link }} ›</button>
           </template>
         </div>
@@ -671,5 +684,18 @@ const ariaOf = (r: Row) => `${r.name} ${tot(r.x)} ${word(r)}`;
 }
 .cs-go:hover {
   text-decoration: underline;
+}
+.cs-starter {
+  all: unset;
+  cursor: pointer;
+  color: var(--primary-text);
+  font-weight: 500;
+}
+.cs-starter:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.cs-starter:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 </style>

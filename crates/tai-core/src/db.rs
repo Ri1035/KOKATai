@@ -230,8 +230,9 @@ impl Db {
         )
         .with_context(|| format!("open {}", path.display()))?;
         conn.busy_timeout(Duration::from_secs(10))?;
-        // KiB. The default 2 MB is less than one page refresh reads, so each refresh read the file again (#335).
-        conn.pragma_update(None, "cache_size", -16 * 1024)?;
+        // KiB. 8 MB keeps hot index/table pages resident without holding excess RSS on multi-year logs.
+        conn.pragma_update(None, "cache_size", -8 * 1024)?;
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
         let opened = t0.elapsed();
         let report = migrate(&conn).context("migrate")?;
         log::info!(
@@ -245,10 +246,22 @@ impl Db {
         Ok(Self::with_conn(path.to_path_buf(), conn))
     }
 
-    /// Give the page cache back; it fills again with the next queries. For when nobody looks at the pages.
+    /// Give the page cache and in-memory query memos back; they refill on the next queries.
+    /// For when nobody looks at the pages (hidden in the tray).
     pub fn release_memory(&self) {
+        *self.site_days.lock() = None;
+        *self.share_web.lock() = None;
+        *self.title_moves.lock() = None;
+        *self.stats_memo.lock() = None;
         if let Err(e) = self.conn.lock().execute_batch("PRAGMA shrink_memory") {
             log::debug!("shrink_memory: {e}");
+        }
+    }
+
+    /// Refresh SQLite query planner statistics cheaply before clean exit.
+    pub fn optimize(&self) {
+        if let Err(e) = self.conn.lock().execute_batch("PRAGMA optimize") {
+            log::debug!("optimize: {e}");
         }
     }
 
@@ -863,5 +876,22 @@ mod tests {
         assert!(!db.has_rows().unwrap());
         db.create_category(&Default::default()).unwrap();
         assert!(db.has_rows().unwrap());
+    }
+
+    #[test]
+    fn release_memory_drops_memos_and_keeps_data() {
+        let db = Db::open_in_memory().unwrap();
+        db.ensure_app("a", "", "", "").unwrap();
+        db.record_app_duration("a", 60, parse_dt("2026-01-05 10:00:00").unwrap()).unwrap();
+        let before = db.health();
+        db.release_memory();
+        assert!(db.site_days.lock().is_none());
+        assert!(db.share_web.lock().is_none());
+        assert!(db.title_moves.lock().is_none());
+        assert!(db.stats_memo.lock().is_none());
+        db.optimize();
+        let after = db.health();
+        assert!(after.ok);
+        assert_eq!(after.counts, before.counts);
     }
 }

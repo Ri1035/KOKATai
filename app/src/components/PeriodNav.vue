@@ -33,7 +33,7 @@
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { lang, t as tx, tn } from "../i18n";
 import { dateText } from "../i18n/fmt";
-import { canShift, dayKey, parseYmd, periodLabel, rangeOf, selToToday, shiftSel, spanDays, today, unitName, type Period, type Sel } from "../lib/time";
+import { addDays, canShift, dayKey, parseYmd, periodLabel, rangeOf, sameDay, selToToday, shiftSel, spanDays, today, unitName, type Period, type Sel } from "../lib/time";
 import { dialog, menu } from "../lib/ui";
 import { useWindowWidth } from "./apps/useWindowWidth";
 import RangePicker, { type PresetKey } from "./RangePicker.vue";
@@ -81,6 +81,12 @@ const containsToday = computed(() => {
   const t = today();
   return range.value.start <= t && t <= range.value.end;
 });
+const isToday = computed(() => period.value === "day" && sameDay(anchor.value, today()));
+const isYesterday = computed(() => period.value === "day" && sameDay(anchor.value, addDays(today(), -1)));
+const hasDay = computed(() => fixed.value.includes("day"));
+/** Top-bar (size="sm") quick buttons: always offer a 1-click jump to Yesterday or back to Today without crowding <1060px. */
+const showQuickYesterday = computed(() => hasDay.value && !isYesterday.value && (props.size === "md" || ww.value >= 1060 || containsToday.value));
+const showQuickToday = computed(() => !containsToday.value || (props.size === "sm" && isYesterday.value));
 const canPrev = computed(() => canShift(period.value, anchor.value, -1, end.value));
 const canNext = computed(() => canShift(period.value, anchor.value, 1, end.value));
 
@@ -106,6 +112,11 @@ function onReselect(v: string | number) {
 }
 function goToday() {
   if (!containsToday.value) apply(selToToday(sel.value));
+  else if (!isToday.value && hasDay.value) apply({ period: "day", anchor: today(), end: null });
+}
+function goYesterday() {
+  if (!hasDay.value) return;
+  apply({ period: "day", anchor: addDays(today(), -1), end: null });
 }
 
 // Sync: the page must have the new period before the refresh that comes with the new day.
@@ -190,14 +201,21 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 
 <template>
   <div class="pn" :class="`s-${size}`">
-    <!-- leftmost + only when away from today: appearing never shifts the arrows under the cursor, and the bar
-         no longer reads "今天 › 今天" -->
     <Button
-      v-if="size === 'md' && !containsToday"
+      v-if="showQuickYesterday"
       size="sm"
       variant="outline"
-      icon="history"
-      class="today"
+      class="qbtn"
+      :title="tx('period.goYesterday')"
+      @click="goYesterday"
+      >{{ tx('date.yesterday') }}</Button
+    >
+    <Button
+      v-if="showQuickToday"
+      size="sm"
+      variant="outline"
+      :icon="size === 'md' ? 'history' : undefined"
+      class="today qbtn"
       :title="tx('common.hotkey', { text: todayTip, key: 'T' })"
       @click="goToday"
       >{{ tx('date.today') }}</Button
@@ -244,7 +262,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
               @pick="pickDay($event, close)"
               @update:focus="onCalFocus"
             />
-            <button v-if="!containsToday" type="button" class="cal-today" @click="(goToday(), close())">{{ todayTip }}</button>
+            <div class="cal-quick">
+              <button v-if="hasDay && !isYesterday" type="button" class="cal-today" @click="(goYesterday(), close())">{{ tx('date.yesterday') }}</button>
+              <button v-if="!containsToday || isYesterday" type="button" class="cal-today" @click="(goToday(), close())">{{ todayTip }}</button>
+            </div>
           </div>
         </template>
       </Popover>
@@ -312,15 +333,27 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
   font-size: var(--fs-base);
   font-weight: var(--fw-semibold);
 }
+.cal-quick {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.cal-quick:empty {
+  display: none;
+}
 .cal-today {
+  flex: 1;
   width: 100%;
   height: var(--h-sm);
-  margin-top: 6px;
   border-radius: var(--radius-md);
   font-size: var(--fs-sm);
   color: var(--muted-foreground);
   box-shadow: inset 0 0 0 1px var(--border);
   cursor: pointer;
+}
+.s-sm .qbtn {
+  padding: 0 7px;
+  font-size: var(--fs-sm);
 }
 .cal-today:hover {
   background: var(--hover);

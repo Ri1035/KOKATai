@@ -707,6 +707,12 @@ pub fn import_categories(st: State<AppState>, path: String, dry_run: bool) -> R<
     cat_io::import_categories(&shared(&st).db, &file, dry_run).map_err(e("import_categories"))
 }
 
+/// Apply built-in starter categories and rules to existing uncategorized items. `dry_run`: preview only.
+#[tauri::command(async)]
+pub fn apply_starter_categories(st: State<AppState>, dry_run: bool) -> R<CategoryImport> {
+    cat_io::apply_starter_categories(&shared(&st).db, dry_run).map_err(e("apply_starter_categories"))
+}
+
 /// Read a user-picked text file (list import). Size-limited.
 #[tauri::command]
 pub fn read_text_file(path: String) -> R<String> {

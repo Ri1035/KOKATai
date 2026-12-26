@@ -25,10 +25,10 @@ import { t as tx, tn } from "../../i18n";
 import { dateRange, dateText } from "../../i18n/fmt";
 import { api, dataGen, type App, type HourTops, type HourTopsBucket, type TopCell, type WebSite } from "../../lib/api";
 import { displayName } from "../../lib/actions";
-import { state } from "../../lib/store";
+import { registerMemoryRelease, state } from "../../lib/store";
 import { accentText, cssColor, hideTip, mixColor, showTip, textPx as textW, tip, tipRow, tipSub, tipTitle, tokens } from "../../lib/charts";
 import { isMono, itemColor } from "../../lib/iconColor";
-import { addDays, bucketsOf, parseYmd, rangeShort, spanDays, weekStart, ymd, type Unit } from "../../lib/time";
+import { addDays, bucketsOf, parseYmd, rangeShort, spanDays, weekStart, ymd, type Sel, type Unit } from "../../lib/time";
 import AppIcon from "../AppIcon.vue";
 import { Skeleton } from "../ui";
 import BCard from "./BCard.vue";
@@ -44,23 +44,24 @@ const emit = defineEmits<{
   hour: [p: { kind: "app" | "site"; date: string; hour: number; x: number; y: number }];
   open: [to: string];
   menu: [p: { kind: "app" | "site"; item: App | WebSite; ev: MouseEvent }];
+  select: [sel: Sel];
   /** card height (px, border box) at which every row reaches its target height; 0 = no extra height needed (≤ 8 rows) */
   need: [px: number];
 }>();
 
-// ------------------------------------------------------------------ persisted choice
+// ------------------------------------------------------------------ persisted view mode (range always follows page)
 type HMode = "time" | "app" | "site";
 type RKey = "week" | "month" | "year" | "custom";
-interface Saved { mode: HMode; range: RKey | null; s?: string; e?: string }
+interface Saved { mode: HMode }
 const KEY = "tai.ov.heat.v1";
 function readSaved(): Saved {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
-    if (v && ["time", "app", "site"].includes(v.mode)) return { mode: v.mode, range: v.range && ["week", "month", "year", "custom"].includes(v.range) ? v.range : null, s: v.s, e: v.e };
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as { mode?: HMode } | null;
+    if (v && v.mode && ["time", "app", "site"].includes(v.mode)) return { mode: v.mode };
   } catch {
     /* ignore */
   }
-  return { mode: "time", range: null };
+  return { mode: "time" };
 }
 const saved = ref<Saved>(readSaved());
 watch(saved, (v) => {
@@ -73,21 +74,12 @@ watch(saved, (v) => {
 const mode = computed<HMode>(() => (saved.value.mode === "site" && !props.webEnabled ? "app" : saved.value.mode));
 const kind = computed<"app" | "site">(() => (mode.value === "site" ? "site" : "app"));
 
-// ------------------------------------------------------------------ range → rows
-const YMD = /^\d{4}-\d{2}-\d{2}$/;
-/** the card's range key: the user's pick, else the page period (日 → 周) */
+// ------------------------------------------------------------------ range → rows (100% synced with global page period)
 const rkey = computed<RKey>(() => {
-  const s = saved.value;
-  if (s.range && (s.range !== "custom" || (s.s && s.e && YMD.test(s.s) && YMD.test(s.e)))) return s.range;
   if (props.pagePeriod === "month" || props.pagePeriod === "year") return props.pagePeriod;
   return props.r.mode === "range" ? "custom" : "week";
 });
-const customSE = computed(() => {
-  const s = saved.value;
-  if (s.range === "custom" && s.s && s.e) return { s: s.s, e: s.e < props.r.today ? s.e : props.r.today };
-  if (props.r.mode === "range") return { s: props.r.start, e: props.r.end };
-  return null;
-});
+const customSE = computed(() => (props.r.mode === "range" ? { s: props.r.start, e: props.r.end } : null));
 /** `label`: its name on the back chip */
 interface View { s: string; e: string; bucket: HourTopsBucket; label: () => string }
 function viewFor(k: RKey): View {
@@ -110,17 +102,18 @@ const view = computed(() => drill.value[drill.value.length - 1] ?? base.value);
 const backLabel = computed(() => (drill.value.length ? (drill.value[drill.value.length - 2] ?? base.value).label() : ""));
 
 function pickRange(v: string) {
-  saved.value = { ...saved.value, range: v as RKey };
+  emit("select", { period: v as "week" | "month" | "year", anchor: parseYmd(props.r.refDay), end: null });
 }
-function pickCustom(c: { s: string; e: string }) {
-  saved.value = { ...saved.value, range: "custom", s: c.s, e: c.e };
+function onRangeSelect(sel: Sel) {
+  emit("select", sel);
 }
 function setMode(m: HMode) {
-  saved.value = { ...saved.value, mode: m };
+  saved.value = { mode: m };
 }
 
 // ------------------------------------------------------------------ data (one call per view; past views cached)
 const cache = new Map<string, HourTops>();
+registerMemoryRelease(() => cache.clear());
 const data = ref<HourTops | null>(null);
 const dataKey = ref("");
 const loading = ref(false);
@@ -609,7 +602,7 @@ const markRow = computed(() => heat.value.mark);
       <div class="seg" role="radiogroup" :aria-label="tx('ov.heat.show')">
         <button v-for="o in modeOpts" :key="o.v" type="button" role="radio" :aria-checked="mode === o.v" :class="{ on: mode === o.v }" @click="setMode(o.v)">{{ o.l }}</button>
       </div>
-      <CardRange :options="rangeOpts" :value="rkey" :custom="customSE" :folded="folded" @pick="pickRange" @custom="pickCustom" />
+      <CardRange :options="rangeOpts" :value="rkey" :custom="customSE" :prefill="{ s: view.s, e: view.e < r.today ? view.e : r.today }" :folded="folded" @pick="pickRange" @select="onRangeSelect" />
     </template>
     <div ref="box" class="hc" :class="{ dim: loading && !!data }">
       <Skeleton v-if="!data" height="100%" :radius="6" />

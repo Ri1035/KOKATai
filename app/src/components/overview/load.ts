@@ -11,7 +11,7 @@
 import { shallowReactive } from "vue";
 import { api, dataGen, type AppUsage, type Bucket, type CategoryTotal, type SiteAppUsage, type SiteUsage, type Summary, type WebSummary, type WindowUsage } from "../../lib/api";
 import { insights, type AppTrend, type NewApp, type SiteHourRow, type SiteTrend, type WebHour } from "../../lib/insights";
-import { state } from "../../lib/store";
+import { registerMemoryRelease, state } from "../../lib/store";
 import { lang } from "../../i18n";
 import { parseYmd, ymd } from "../../lib/time";
 import { dayDiff, daysBetween, hourly, lenOf, sd, soFar, sum, windowStarts, type CRange } from "./data";
@@ -63,7 +63,7 @@ export async function dayHours(date: string, today: string): Promise<number[]> {
   if (!h) return zero24();
   const c = cap24(h);
   if (date < today) {
-    if (hourCache.size > 600) hourCache.clear();
+    if (hourCache.size > 240) hourCache.clear();
     hourCache.set(date, c);
   }
   return c;
@@ -93,7 +93,7 @@ export function topAppsAt(date: string, hour: number | null, n = 3): AppUsage[] 
     const p = hour == null ? api.appUsage(date, date, 8) : api.appUsageInHour(`${key}:00:00`);
     settle(p, [] as AppUsage[]).then((r) => {
       topPending.delete(key);
-      if (topDone.size > 400) topDone.clear();
+      if (topDone.size > 200) topDone.clear();
       topDone.set(key, r.filter((x) => x.seconds > 0));
     });
   }
@@ -111,15 +111,15 @@ async function hourApps(date: string, hour: number, today: string): Promise<AppU
   if (hit) return hit;
   const r = (await settle(api.appUsageInHour(`${key}:00:00`), [] as AppUsage[])).filter((x) => x.seconds > 0);
   if (date < today) {
-    if (hourAppsCache.size > 2000) hourAppsCache.clear();
+    if (hourAppsCache.size > 600) hourAppsCache.clear();
     hourAppsCache.set(key, r);
   }
-  if (topDone.size > 400) topDone.clear();
+  if (topDone.size > 200) topDone.clear();
   topDone.set(key, r);
   return r;
 }
 
-/** Drop cached days (after a data clear from a context menu, or a statistics-rule change). */
+/** Drop cached days (after a data clear from a context menu, a statistics-rule change, or prolonged hide to tray). */
 export function clearCaches() {
   hourCache.clear();
   pastCache.clear();
@@ -127,6 +127,7 @@ export function clearCaches() {
   topDone.clear();
   for (const f of extraClears) f();
 }
+registerMemoryRelease(clearCaches);
 
 export interface SiteRow extends SiteUsage {
   /** page visits in the shown window */
@@ -197,7 +198,7 @@ export function monthsBack(date: string, n: number): string {
   return ymd(new Date(d.getFullYear(), d.getMonth() - n, 1));
 }
 
-export async function loadBento(r: CRange, webEnabled: boolean): Promise<BData> {
+export async function loadBento(r: CRange, webEnabled: boolean, fullMode = true): Promise<BData> {
   const day = r.mode === "day";
   const liveDay = day && r.live;
   dropTopsOf(r.today);
@@ -249,8 +250,9 @@ export async function loadBento(r: CRange, webEnabled: boolean): Promise<BData> 
       sites0 = (await settle(api.siteUsage(vs, r.refDay, 18), [] as SiteUsage[])).filter((x) => x.seconds > 0);
       fallback = sites0.length > 0;
     }
-    const visits = range ? sites0.map(() => []) : await Promise.all(sites0.map((x) => settle(api.pageVisits(vs, r.refDay, x.site.id), [])));
-    const matrix = range ? new Map((await settle(insights.siteHourMatrix(vs, r.refDay, 30), [] as SiteHourRow[])).map((m) => [m.site.id, m.hours])) : null;
+    // Simple view hides the website treemap card, so skip up to 18 per-site pageVisits / matrix queries until Full opens.
+    const visits = !fullMode || range ? sites0.map(() => []) : await Promise.all(sites0.map((x) => settle(api.pageVisits(vs, r.refDay, x.site.id), [])));
+    const matrix = fullMode && range ? new Map((await settle(insights.siteHourMatrix(vs, r.refDay, 30), [] as SiteHourRow[])).map((m) => [m.site.id, m.hours])) : null;
     const hoursOfVisits = (list: { logTime: string; seconds: number }[]) => {
       const h = zero24();
       for (const v of list) {
@@ -316,7 +318,7 @@ async function cached<T>(key: string, past: boolean, f: () => Promise<T>, fallba
   if (past && pastCache.has(key)) return pastCache.get(key) as T;
   const v = await settle(f(), fallback);
   if (past) {
-    if (pastCache.size > 300) pastCache.clear();
+    if (pastCache.size > 120) pastCache.clear();
     pastCache.set(key, v);
   }
   return v;

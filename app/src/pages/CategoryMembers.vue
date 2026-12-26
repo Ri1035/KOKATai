@@ -43,6 +43,7 @@ import { appItem, catalogRange, catOf, siteItem, type CatalogItem } from "../lib
 import { fail, loadCategories, state, toast } from "../lib/store";
 import { confirmDeleteCategory } from "../lib/deleteCategory";
 import { isLiveRange, rangeOf, selFromQuery, selToQuery, ymd, type Period, type Sel } from "../lib/time";
+import { initPageSel, setGlobalSel } from "../lib/periodStore";
 import { createCategory } from "../lib/newCategory";
 import { openMenu, type MenuEntry } from "../lib/ui";
 import CategoryEditor from "../components/CategoryEditor.vue";
@@ -67,17 +68,22 @@ const catId = Number(route.params.id) || 0;
 // ------------------------------------------------------------------ period (URL ?p=&d= · ?p=custom&s=&e=; default 周)
 const PERIODS: Period[] = ["day", "week", "month", "year", "custom"];
 const readSel = () => selFromQuery(route.query, "p", PERIODS, "week");
-const init = readSel();
+const init = initPageSel(route.query, "p", PERIODS, "week");
 const period = ref<Period>(init.period);
 const anchor = ref<Date>(init.anchor);
 const end = ref<Date | null>(init.end);
 const sel = computed<Sel>(() => ({ period: period.value, anchor: anchor.value, end: period.value === "custom" ? end.value : null }));
-watch(sel, (s) => {
-  if (route.path !== myPath) return;
-  const q = selToQuery(s, "p", "week", route.query);
-  if (["p", "d", "s", "e"].every((k) => route.query[k] === q[k])) return;
-  router.replace({ query: q });
-});
+watch(
+  sel,
+  (s) => {
+    setGlobalSel(s);
+    if (route.path !== myPath) return;
+    const q = selToQuery(s, "p", "week", route.query);
+    if (["p", "d", "s", "e"].every((k) => route.query[k] === q[k])) return;
+    router.replace({ query: q });
+  },
+  { immediate: true },
+);
 watch(
   () => [route.query.p, route.query.d, route.query.s, route.query.e],
   () => {

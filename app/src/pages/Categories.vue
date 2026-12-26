@@ -35,6 +35,8 @@ import { hideTip } from "../lib/charts";
 import { fail, loadCategories, state, toast, toastUndo } from "../lib/store";
 import { confirmDeleteCategory } from "../lib/deleteCategory";
 import { sameSelQuery, selFromQuery, selToQuery, ymd, type Period, type Sel } from "../lib/time";
+import { initPageSel, setGlobalSel } from "../lib/periodStore";
+import { runStarterCategories } from "../lib/starterCategories";
 import CategoryEditor from "../components/CategoryEditor.vue";
 import PeriodNav from "../components/PeriodNav.vue";
 import { Skeleton } from "../components/ui";
@@ -56,7 +58,7 @@ const myPath = route.path;
 // ------------------------------------------------------------------ URL state (kind, p / d | s / e)
 const PERIODS: Period[] = ["day", "week", "month", "year", "custom"];
 const readSel = () => selFromQuery(route.query, "p", PERIODS, "week");
-const init = readSel();
+const init = initPageSel(route.query, "p", PERIODS, "week");
 const period = ref<Period>(init.period);
 const anchor = ref<Date>(init.anchor);
 const endD = ref<Date | null>(init.end);
@@ -64,6 +66,7 @@ const sel = computed<Sel>(() => ({ period: period.value, anchor: anchor.value, e
 const kind = ref<CatalogKind>(route.query.kind === "site" ? "site" : "app");
 
 function writeQuery() {
+  setGlobalSel(sel.value);
   if (route.path !== myPath) return;
   const q = selToQuery(sel.value, "p", "week", route.query);
   if (kind.value === "site") q.kind = "site";
@@ -71,7 +74,7 @@ function writeQuery() {
   if (sameSelQuery(q, route.query, "p") && (q.kind ?? "") === ((route.query.kind as string) ?? "")) return;
   router.replace({ query: q });
 }
-watch([sel, kind], writeQuery);
+watch([sel, kind], writeQuery, { immediate: true });
 watch(
   () => [route.query.p, route.query.d, route.query.s, route.query.e, route.query.kind],
   () => {
@@ -81,6 +84,7 @@ watch(
     if (ymd(q.anchor) !== ymd(anchor.value)) anchor.value = q.anchor;
     const e = q.end ? ymd(q.end) : null;
     if (e !== (endD.value ? ymd(endD.value) : null)) endD.value = q.end;
+    setGlobalSel(q);
     const k: CatalogKind = route.query.kind === "site" ? "site" : "app";
     if (k !== kind.value) kind.value = k;
   },
@@ -285,6 +289,13 @@ async function removeCat(id: number) {
   }
 }
 
+async function applyStarter() {
+  if (await runStarterCategories()) {
+    heatTick.value++;
+    await load(true);
+  }
+}
+
 // ------------------------------------------------------------------ top bar
 const tbTitle = computed(() => t("cats.title", { period: W.value.tag }));
 </script>
@@ -311,6 +322,7 @@ const tbTitle = computed(() => t("cats.title", { period: W.value.tag }));
           :counts="counts"
           @open="openCat"
           @create="editing = { id: null }"
+          @starter="applyStarter"
           @edit="editing = { id: $event }"
           @remove="removeCat"
           @drop="onDrop"

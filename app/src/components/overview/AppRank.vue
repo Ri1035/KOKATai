@@ -133,7 +133,7 @@ function onTip(ev: MouseEvent, r: RankRow) {
 .ar-r {
   flex: none;
   display: grid;
-  grid-template-columns: minmax(64px, 1fr) minmax(28px, 34%) auto 34px;
+  grid-template-columns: minmax(88px, 1.45fr) minmax(24px, 0.65fr) auto 34px;
   align-items: center;
   column-gap: 8px;
   min-width: 0;
@@ -145,7 +145,7 @@ function onTip(ev: MouseEvent, r: RankRow) {
   transition: background-color 120ms;
 }
 .ar-r.nod {
-  grid-template-columns: minmax(64px, 1fr) minmax(28px, 34%) auto;
+  grid-template-columns: minmax(92px, 1.55fr) minmax(24px, 0.65fr) auto;
 }
 .ar-r:hover {
   background: color-mix(in oklab, var(--muted) 55%, transparent);

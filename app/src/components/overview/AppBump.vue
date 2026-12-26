@@ -62,17 +62,33 @@ const paths = computed(() =>
     return d;
   }),
 );
-/** right-end labels: at the last rank, nudged apart so they never overlap */
+/** right-end labels: at the last rank, nudged apart and clamped within [TOP+8, H-BOTTOM-8] so neither end clips */
 const ends = computed(() => {
   const last = n.value - 1;
   const items = props.lanes
     .map((l, k) => ({ k, l, y: l.ranks[last] != null ? yOf(l.ranks[last]!) : null }))
     .filter((e): e is { k: number; l: BumpLane; y: number } => e.y != null)
     .sort((a, b) => a.y - b.y);
-  const minGap = Math.min(16, rowH.value);
-  for (let i = 1; i < items.length; i++) if (items[i].y - items[i - 1].y < minGap) items[i].y = items[i - 1].y + minGap;
-  const over = items.length ? items[items.length - 1].y - (H.value - BOTTOM - 6) : 0;
-  if (over > 0) for (const it of items) it.y -= over;
+  const count = items.length;
+  if (!count) return items;
+  const minY = TOP + 8;
+  const maxY = Math.max(minY, H.value - BOTTOM - 8);
+  const avail = Math.max(0, maxY - minY);
+  const minGap = count > 1 ? Math.min(16, Math.max(11, rowH.value), avail / (count - 1)) : 16;
+  items[0].y = Math.max(minY, Math.min(maxY, items[0].y));
+  for (let i = 1; i < count; i++) {
+    if (items[i].y - items[i - 1].y < minGap) items[i].y = items[i - 1].y + minGap;
+  }
+  const over = items[count - 1].y - maxY;
+  if (over > 0) {
+    for (const it of items) it.y -= over;
+    if (items[0].y < minY) {
+      items[0].y = minY;
+      for (let i = 1; i < count; i++) {
+        items[i].y = Math.max(items[i].y, items[i - 1].y + minGap);
+      }
+    }
+  }
   return items;
 });
 /** lanes that left the chart before the last window: a 12px icon just after their last drawn point (no colour-only lane) */

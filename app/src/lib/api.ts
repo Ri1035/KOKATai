@@ -874,6 +874,8 @@ export const api = {
   exportCategories: (path: string) => call<void>("export_categories", { path }),
   /** `dryRun`: only count what the file would add. */
   importCategories: (path: string, dryRun: boolean) => call<CategoryImport>("import_categories", { path, dryRun }),
+  /** Apply built-in starter categories and rules to existing uncategorized items. `dryRun`: preview only. */
+  applyStarterCategories: (dryRun: boolean) => (dryRun ? call : change)<CategoryImport>("apply_starter_categories", { dryRun }),
   openPath: (path: string) => call<void>("open_path", { path }),
   openFile: (path: string) => call<void>("open_file", { path }),
   revealInFolder: (path: string) => call<void>("reveal_in_folder", { path }),

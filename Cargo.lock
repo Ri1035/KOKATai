@@ -1959,7 +1959,7 @@ dependencies = [
 
 [[package]]
 name = "kokatai-app"
-version = "1.9.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1975,6 +1975,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "webview2-com",
  "windows 0.61.3",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -3485,7 +3486,7 @@ dependencies = [
 
 [[package]]
 name = "tai-core"
-version = "1.9.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "chrono",

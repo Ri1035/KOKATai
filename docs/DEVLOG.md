@@ -2,6 +2,73 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v2.0 — 2026-12-26
+
+### 目标
+
+- 修复实测发现的核心交互缺陷：选 1 天空白图表、概览屏幕时间卡片与其他统计卡片/页面 0 联动、缺少「昨天」快捷时间入口。
+- 引入内置常用分类一键套用流程，解决新用户或无分类历史库进入概览后 100% 灰色「未分类」的问题。
+- 顺带清理深度审计发现的 6 项实锤 Bug/UX 问题（`AppBump` 顶部裁切、实时洞察 `00:00` 口径不一致、视图开关占行、窄列应用名截断、设置页废弃概览项、启动页「网站」跳转错误）。
+- 以 Rust 为主力做性能与内存治理（允许硬盘安装包适度放宽）：优化 Rust 编译等级、SQLite 缓存与备忘释放、WebView2 两级托盘回收（`--selfStart` 零 WebView2、隐藏即降载+挂起、托盘空闲 3 分钟销毁隐藏窗口），同时削减前端冗余查询与后台缓存。
+
+### 实现
+
+- **Rust 核心与桌面壳**：
+  - `Cargo.toml`：Release Profile 从 `opt-level = "s"` 改为 `opt-level = 3`，workspace 版本升至 `2.0.0`。
+  - `crates/tai-core/src/db.rs`：打开数据库时设 `PRAGMA cache_size = -8192`（8 MiB）与 `PRAGMA temp_store = MEMORY`；`Db::release_memory()` 同步清空 4 份 Rust 查询内存备忘（`site_days` / `share_web` / `title_moves` / `stats_memo`）；新增 `Db::optimize()` 供退出时调用；补单元测试 `release_memory_drops_memos_and_keeps_data`。
+  - `crates/tai-core/src/cat_io.rs`：新增中英文常用分类预设包与 `apply_starter_categories(db, dry_run)`（应用 7 类、网站 6 类、200 条通配符规则），事务内复用 `cat_add::Adder` 与 `rules::category_for`，不覆写已有分类/规则与已归类项、不写入幽灵应用行；补单元测试 `starter_categories_dry_run_and_apply_preserves_existing`。
+  - `app/src-tauri/Cargo.toml`、`app/src-tauri/tauri.conf.json`、`app/src-tauri/src/page.rs`、`app/src-tauri/src/lib.rs`、`app/src-tauri/src/commands.rs`：主窗口配置 `"create": false`，`--selfStart` 进托盘不建 WebView2 窗口；隐藏时立即调 `ICoreWebView2_19::SetMemoryUsageTargetLevel(LOW)`、释放 DB 备忘/页缓存、调用 `SetProcessWorkingSetSize` 裁剪宿主工作集，1.5s 后调 `ICoreWebView2_3::TrySuspend`，托盘连续隐藏 180s 后销毁隐藏窗口释放全部 WebView2 子进程（有 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 或禁用托盘时跳过），点击托盘按需 `page::create_main_window` 重建；`RunEvent::Exit` 调用 `db.optimize()`；注册 `apply_starter_categories` 命令。
+- **前端联动、修复与轻量化**：
+  - 新增 `app/src/lib/periodStore.ts`（全局单一时间源 `globalSel`）与 `app/src/lib/starterCategories.ts`（干跑预览 → 确认弹窗 → 套用刷新）。
+  - `app/src/components/RangePicker.vue`、`PeriodNav.vue`、`TopBar.vue`、`CardRange.vue`：补齐「今天」「昨天」预设与顶栏/弹窗快捷按钮、明确「确定」按钮与单日预览文案；「简洁 / 完整」切换收入 `#tb-title`。
+  - `app/src/pages/Overview.vue`、`Apps.vue`、`Categories.vue`、`CategoryMembers.vue`、`HeatCard.vue`：全页与跨页接入 `periodStore`，单日选择自动走 24h 视图，`HeatCard` 取消范围持久化锁死并支持联动整页；`Overview.vue` 后台 `state.tick` 节流至 ≥ 15s。
+  - `app/src/components/overview/ScreenChart.vue`、`AppBump.vue`、`AppRank.vue`、`CategoryStrip.vue`、`insights.ts`、`load.ts`、`CatLedger.vue`、`Settings.vue`、`main.ts`、`store.ts`、`iconColor.ts`、`api.ts`：补单点兜底、修复 `AppBump` 上下边界钳制、统一实时洞察 0 点口径、优化 `AppRank` 列宽比例、补 0 分类引导与分类页模板按钮、移除设置页废弃概览项、修复启动页「网站」路由、简洁模式跳过 18 路网站查询、隐藏 15s 后释放前端缓存、`iconColor` 复用单 canvas。
+  - 同步 `app/locales/zh-CN.json` 与 `app/locales/en.json`（新增 8 对键，2150 逻辑键平衡）；更新 `VERSION`（`v2.0`）、Cargo/npm/lock/Tauri（`2.0.0`）、扩展清单（`2.0`）及 `scripts/package.ps1`。
+
+### 构建与测试
+
+- 环境：Windows 11 家庭中文版 26H2 Build 26300.9711（x86_64），WebView2 159.0.4402.78，rustc/cargo 1.100.1，Node 24.13.0；功能/内存测试均使用 `%LOCALAPPDATA%\KOKATai` 真实历史库（5.09 MB）的只读沙箱副本（`TAI_ROOT`），不污染真实用户数据。
+- `scripts\verify.ps1`：`ALL CHECKS PASSED`；版本 `v2.0 / 2.0.0 / extension 2.0`；locale 2150 逻辑键（zh 2150 / en 2355）占位符平衡；`vue-tsc --noEmit && vite build` 通过（1166 modules，1.55s）；`cargo test --workspace` 413 passed（412 `tai-core` + 1 C# 兼容测试），0 failed，7 ignored；扩展 Node 测试 3 passed，0 failed。
+- `npm run tauri -- build --bundles nsis`：通过（3m51s）；`target\release\kokatai.exe` 22,603,776 B（21.56 MiB，SHA-256 `0538f744eb46e6c7aaa4117de84d7f9c3834a58aa1fa839b7b6818f672c99ae5`），`KOKATai_2.0.0_x64-setup.exe` 7,061,499 B（6.73 MiB，SHA-256 `803caa02d500b60c86f2690a4f5a04a6d5a02fc66b58907b6c751bc2c01349bd`）。
+
+### 运行时、性能与内存验证
+
+- 端到端 CDP 实测（真实数据沙箱副本，1440×900）：
+  - 顶栏集成「简洁 / 完整」开关与「昨天」快捷按钮，`.ov-bar` 已移除；点击「昨天」后主图显示 `7h 29m`（5 条 24h 折线路径），顶栏出现「今天」返回按钮。
+  - 在「屏幕时间」`CardRange` 中点选单日 `12/3`：底部预览实时显示 `12/03 · 1 天（点确定或再选结束日）`，点击「确定」后顶栏同步为 `12月3日 周四`，主图渲染 `11h 29m` 24 小时折线；切到「明细」与「分类」页面均保持 `12月3日 周四`。
+  - `AppBump` 右侧 7 个标签实测 `minRelTop = 7 px`、`minRelBottom = 16 px`，无裁切；设置页 `#s-overview` 已移除。
+  - 点击 0 分类空态「一键套用常用分类」：预览显示 `新增 13 个分类，新增 200 条归类规则，给 73 个应用和 59 个网站归类`；确认套用后概览分类卡片立即显示 6 个彩色分类段（93% 时长归类）。全程 `errors=[]`。
+- 截图 `docs\screenshot-v2.0.png`（1440×900，215,998 B，SHA-256 `c1e51160c7aef6659a62b77e78fa36f64856264257c33ac6f095644503c25941`）已人工核对，布局、图表、分类构成与无遮挡状态确认正常。
+- 性能与内存基准（对比 v1.9 基线）：
+
+| 指标 | v1.9 基线 | v2.0 实测 |
+| --- | --- | --- |
+| 托盘常驻/`--selfStart` 进程树（纯 Rust 核心） | 547.0 MB 工作集 / 503.3 MB 私有（7 进程） | 6.4 MB 工作集 / 4.3 MB 私有（1 进程） |
+| 窗口关闭进托盘 6 秒后（LOW + TrySuspend + 工作集裁剪） | — | 宿主 37.5 → 2.2 MB；进程树 482.1 → 347.3 MB 工作集 / 567.7 → 333.0 MB 私有 |
+| 简洁模式 CDP 可用时间（`perf-cdp.mjs --runs 3` 中位数） | 718 ms | 655 ms（655 / 608 / 658 ms） |
+| 简洁模式宿主工作集（3 次中位数） | 42,426,368 B | 39,055,360 B |
+| 简洁模式首屏 JS / CSS | 666,233 B（11 文件）/ 91,250 B | 671,467 B（13 文件）/ 91,448 B |
+| 简洁模式 DOM / JS 堆 / 卡片 / canvas | 388 / 12,259,599 B / 4 / 0 | 409 / 12,521,509 B / 4 / 0 |
+| 完整模式 CDP 可用时间 / 宿主工作集（3 次中位数，8 卡 / 1 canvas） | — | 575 ms / 39,997,440 B |
+
+### 打包、卸载与重装验证
+
+- `scripts\package.ps1 -SkipBuild` 产出三类分发包并自动通过 `scripts\verify.ps1 -Artifacts -SkipBuild -SkipTests`（`ALL CHECKS PASSED`）：
+  - `dist\KOKATai-v2.0-windows-x64-setup.exe`（7,061,499 B，SHA-256 `803caa02d500b60c86f2690a4f5a04a6d5a02fc66b58907b6c751bc2c01349bd`）
+  - `dist\KOKATai-v2.0-windows-x64.zip`（便携 ZIP，27 文件，内置 exe 与构建输出一致；最终校验值见 `.sha256`）
+  - `dist\KOKATai-extension-v2.0.zip`（独立扩展包，清单版本 `2.0`；最终校验值见 `.sha256`）
+- 本机卸载 v1.9 + 重装 v2.0 实测：
+  - 卸载前备份真实数据 `data.db`（5,095,424 B，SHA-256 `e4485adf1ee67f2b1320d7f9547691d90ee688ec6916850bd3e4c8dda5f239d4`）与 `AppConfig.json`（SHA-256 `c25667e8ef4dfc2a3df2e259c970e083968c8c866ec0f60e3e9d49c66328cb6b`）。
+  - 执行旧版 `%LOCALAPPDATA%\Programs\KOKATai\uninstall.exe /S`（未传 `/DELETEAPPDATA`）：程序目录与 `HKCU\...\Run\KOKATai` 自启项均被清理，`data.db` 哈希 100% 保持不变（附带发现 v1.9 静态建窗在 `--quit` 无运行实例时会顺手将 `IsWindowMaximized` 覆写为 `false`，已还原原配置；v2.0 因主窗口 `create: false` 已一并根除该问题）。
+  - 静默安装 `dist\KOKATai-v2.0-windows-x64-setup.exe /S`：退出码 0；安装目录 `%LOCALAPPDATA%\Programs\KOKATai`，exe 22,603,776 B、`ProductVersion 2.0.0`（SHA-256 `f269a32172d68d1cc5bbe92dac704020ebf2d30330c0f0ddf2af638011679f51`），内置扩展清单 `2.0`，`扩展安装说明.md` 与 `uninstall.exe` 齐全，`data.db` 与 `AppConfig.json` 哈希与安装前完全一致。
+  - 启动安装版（PID 70716，活跃宿主工作集 37.7 MB）：日志确认 `KOKATai 2.0.0 starting`、既有 4.9 MB 库 `opened in 3 ms`（无新表/新列）、`tracker started`、WebSocket 仅监听 `127.0.0.1:8908`、自启项自动登记为 `"C:\Users\KOKA\AppData\Local\Programs\KOKATai\kokatai.exe" --selfStart`、浏览器扩展 `ego` 自动重连成功。
+
+### 已知限制
+
+- 托盘空闲满 3 分钟自动销毁隐藏中的 WebView2 窗口后，再次点击托盘图标需约 0.5–0.7 秒按需重建界面；处于 CDP 调试（`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）或关闭托盘图标时跳过空闲销毁。
+- 一键套用常用分类仅对未归类条目与缺失规则做增量补充，不覆盖已有分类与手工归类。
+- 性能与内存数据来自本机实测；程序未代码签名，浏览器扩展仍需手动加载。
+
 ## v1.9 — 2026-12-25
 
 ### 目标

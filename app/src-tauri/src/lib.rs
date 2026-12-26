@@ -121,16 +121,25 @@ fn set_page_shown(app: &AppHandle, shown: bool) {
     if PAGE_SHOWN.swap(shown, Ordering::Relaxed) == shown {
         return;
     }
-    let Some(w) = app.get_webview_window("main") else { return };
+    let Some(w) = app.get_webview_window("main") else {
+        if !shown {
+            page::on_hidden(app);
+        }
+        return;
+    };
     let page: &tauri::Webview = w.as_ref();
-    if let Err(e) = if shown { page.show() } else { page.hide() } {
-        log::warn!("page shown {shown}: {e}");
-    }
-    let _ = app.emit(VISIBLE_EVENT, shown);
-    if !shown {
-        // Off the main thread: it waits for a running query.
-        let shared = app.state::<AppState>().shared.clone();
-        std::thread::spawn(move || shared.db.release_memory());
+    if shown {
+        page::on_shown(app);
+        if let Err(e) = page.show() {
+            log::warn!("page shown {shown}: {e}");
+        }
+        let _ = app.emit(VISIBLE_EVENT, true);
+    } else {
+        let _ = app.emit(VISIBLE_EVENT, false);
+        if let Err(e) = page.hide() {
+            log::warn!("page shown {shown}: {e}");
+        }
+        page::on_hidden(app);
     }
 }
 
@@ -247,11 +256,13 @@ fn root_dir() -> PathBuf {
 }
 
 pub fn show_main_window(app: &AppHandle) {
+    page::cancel_idle();
     let window = app.get_webview_window("main");
     if window.is_none() {
         page::open_again(app);
     }
     if let Some(w) = window {
+        page::on_shown(app);
         page::revive(&w);
         // Before the window, so it does not open empty; and again after it, in case a resize on the way hid the page.
         set_page_shown(app, true);
@@ -526,7 +537,6 @@ pub fn run() {
                 log::warn!("autostart: settings were not loaded; not checked");
             }
             diagnostics::start_tracker_watchdog(handle.clone());
-            page::watch(&handle);
 
             // Tray.
             let paused = shared.is_paused();
@@ -587,29 +597,25 @@ pub fn run() {
             backup::start(handle.clone());
             live::apply(&handle);
 
-            if let Some(w) = app.get_webview_window("main") {
-                // Before the size is restored: the minimum applies to it.
-                if cfg.general.zoom_percent() != 100 {
-                    zoom::apply(&handle);
+            if let Some((size, maximized)) = cfg.general.window_to_restore() {
+                *app.state::<AppState>().geometry.lock() = WindowGeometry { size, maximized };
+            }
+            // Without a tray icon a start by hand has to show something.
+            let should_show = !self_start && (cfg.general.is_startup_show_main_window || !cfg.general.show_tray_icon);
+            let has_cdp = std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_some();
+            if should_show || has_cdp {
+                if let Err(e) = page::create_main_window(&handle) {
+                    diagnostics::fatal(&shared.data_dir, "cannot create the window", "rs.fatal.window", &format!("{e:#}"));
                 }
-                if let Some((size, maximized)) = cfg.general.window_to_restore() {
-                    if let Some((width, height)) = size {
-                        let _ = w.set_size(tauri::LogicalSize::new(width, height));
-                        let _ = w.center();
-                    }
-                    // Last: a resize while hidden clears the maximized flag. The window is still hidden here, so it
-                    // only marks it; it opens maximized on the first show.
-                    if maximized {
-                        let _ = w.maximize();
-                    }
-                    *app.state::<AppState>().geometry.lock() = WindowGeometry { size, maximized };
-                }
-                // Without a tray icon a start by hand has to show something.
-                if !self_start && (cfg.general.is_startup_show_main_window || !cfg.general.show_tray_icon) {
+                if should_show {
                     show_main_window(&handle);
                 } else {
                     set_page_shown(&handle, false);
                 }
+            } else {
+                // Silent autostart / start-to-tray: skip spawning WebView2 until the user actually opens the UI.
+                PAGE_SHOWN.store(false, Ordering::Relaxed);
+                page::trim_working_set();
             }
             Ok(())
         })
@@ -704,6 +710,7 @@ pub fn run() {
             commands::usage_table,
             commands::export_categories,
             commands::import_categories,
+            commands::apply_starter_categories,
             commands::read_text_file,
             commands::write_text_file,
             commands::open_path,
@@ -786,6 +793,7 @@ pub fn run() {
         }
         RunEvent::Exit => {
             diagnostics::disable_crash_restart();
+            page::cancel_idle();
             // Also reached on system shutdown / restart (WM_ENDSESSION), which skips ExitRequested: save the geometry
             // last seen by the resize events.
             save_geometry(handle);
@@ -800,6 +808,7 @@ pub fn run() {
                 t.stop();
             }
             st.shared.drop_waiting();
+            st.shared.db.optimize();
             diag::mark_stopped(&st.shared.data_dir);
             log::info!("KOKATai exited");
         }

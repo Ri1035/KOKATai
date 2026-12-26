@@ -192,6 +192,12 @@ let shown = true;
 /** The window is on the screen, not only running in the tray. */
 export const onScreen = ref(false);
 let poll: ReturnType<typeof setInterval> | undefined;
+let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+const memoryReleasers = new Set<() => void>();
+/** Register a cache cleanup hook that runs after the window stays hidden in the tray for 15 s. */
+export function registerMemoryRelease(fn: () => void) {
+  memoryReleasers.add(fn);
+}
 async function loadStatus() {
   try {
     state.status = await api.status();
@@ -224,13 +230,27 @@ function warnBackup() {
   warnedOn = day;
   toast(text, "error");
 }
-/** Hidden: no status polling and no re-queries. Shown again: catch up with one refresh. */
+/** Hidden: no status polling and no re-queries; release transient caches after 15 s. Shown again: catch up with one refresh. */
 function setShown(v: boolean) {
   if (v === shown) return;
   shown = v;
   onScreen.value = v;
   setPolling(v);
-  if (!v) return;
+  clearTimeout(releaseTimer);
+  releaseTimer = undefined;
+  if (!v) {
+    releaseTimer = setTimeout(() => {
+      if (shown) return;
+      for (const fn of memoryReleasers) {
+        try {
+          fn();
+        } catch {
+          /* ignore */
+        }
+      }
+    }, 15_000);
+    return;
+  }
   loadStatus();
   refresh();
   warnBackup();

@@ -424,16 +424,16 @@ function g1(c: InsightCtx, d: D): Cand[] {
       tip: [plain(lead), d.basisTip, t("ins.total.tip.weeks", { list: list(prev.map(tot)), avg: tot(m) })],
     }];
   }
-  // day / live day. Live: today so far (from 05:00) vs the same stretch of a usual day, cut at the current minute.
+  // day / live day. Live: today so far (from 00:00, matching ScreenChart / Categories / AppRank totals)
+  // vs the same elapsed stretch of a usual day, cut at the current minute.
   const H0 = now.getHours();
-  const lo = d.liveDay && H0 >= 5 ? 5 : 0;
   const mf = now.getMinutes() / 60;
   const valOf = (x: string) => {
     if (!d.liveDay) return d.dailyOf(x);
     const h = d.hoursOf(x);
-    return sum(h.slice(lo, H0)) + (h[H0] ?? 0) * mf;
+    return sum(h.slice(0, H0)) + (h[H0] ?? 0) * mf;
   };
-  const cur = d.liveDay ? sum(c.b.hours.slice(lo)) : d.dailyOf(r.anchor);
+  const cur = d.liveDay ? sum(c.b.hours) : d.dailyOf(r.anchor);
   const vals = d.baseDays.map(valOf);
   if (vals.length < 5) {
     const head = t("ins.head.plain", { who: d.liveDay ? t("ins.todaySoFar") : d.noun, dur: tot(cur) });

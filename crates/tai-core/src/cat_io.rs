@@ -308,6 +308,248 @@ fn is_domain(s: &str) -> bool {
     !s.trim().is_empty() && url::domain(s) == s
 }
 
+struct StarterSpec {
+    zh: &'static str,
+    en: &'static str,
+    color: &'static str,
+    icon: &'static str,
+    rules: &'static [&'static str],
+}
+
+const STARTER_APP_CATS: &[StarterSpec] = &[
+    StarterSpec {
+        zh: "开发",
+        en: "Development",
+        color: "#5886f2",
+        icon: "emoji:1",
+        rules: &[
+            "code*", "cursor*", "windsurf*", "antigravity*", "trae*", "idea*", "pycharm*",
+            "webstorm*", "goland*", "clion*", "rider*", "devenv", "zed*", "kiro*",
+            "sublime_text", "notepad++", "windowsterminal", "wt", "powershell", "pwsh",
+            "cmd", "git*", "postman*", "apifox*", "docker*", "dbeaver*", "navicat*",
+            "fork", "deepseek*", "claude*", "koka*", "workbench*",
+        ],
+    },
+    StarterSpec {
+        zh: "浏览",
+        en: "Browser",
+        color: "#0097d2",
+        icon: "emoji:2",
+        rules: &[
+            "chrome", "msedge", "firefox", "brave", "arc", "vivaldi", "opera",
+            "ego*", "360se", "360chrome", "qqbrowser", "sogouexplorer",
+        ],
+    },
+    StarterSpec {
+        zh: "沟通",
+        en: "Communication",
+        color: "#37a643",
+        icon: "emoji:3",
+        rules: &[
+            "weixin", "wechat", "qq", "tim", "feishu", "lark", "dingtalk", "slack",
+            "discord", "telegram", "teams*", "ms-teams", "zoom*", "wemeet*",
+            "tencentmeeting*", "outlook", "thunderbird", "foxmail",
+        ],
+    },
+    StarterSpec {
+        zh: "办公",
+        en: "Office",
+        color: "#d36d00",
+        icon: "emoji:4",
+        rules: &[
+            "wps*", "winword", "excel", "powerpnt", "onenote", "obsidian", "notion*",
+            "typora", "logseq", "xmind*", "visio", "acrobat", "foxit*", "sumatrapdf",
+            "notepad", "yuque*", "ticktick*",
+        ],
+    },
+    StarterSpec {
+        zh: "设计",
+        en: "Design",
+        color: "#be62c4",
+        icon: "emoji:5",
+        rules: &[
+            "photoshop", "illustrator", "figma*", "blender", "premiere*", "afterfx",
+            "davinci*", "jianying*", "capcut*", "obs*", "pixso*", "mastergo*",
+            "aseprite", "krita", "gimp*", "audacity",
+        ],
+    },
+    StarterSpec {
+        zh: "影音娱乐",
+        en: "Media & Games",
+        color: "#e15955",
+        icon: "emoji:6",
+        rules: &[
+            "steam*", "epicgames*", "wegame*", "cloudmusic", "qqmusic", "spotify",
+            "potplayer*", "vlc", "mpv", "bilibili*", "douyu*", "huya*", "iqiyi*",
+            "youku*", "yuanshen*", "starrail*", "minecraft*",
+        ],
+    },
+    StarterSpec {
+        zh: "工具",
+        en: "Utilities",
+        color: "#00a388",
+        icon: "emoji:7",
+        rules: &[
+            "explorer", "taskmgr", "systemsettings", "everything", "snipaste", "pixpin",
+            "sharex", "7zfm", "winrar", "bandizip", "clash*", "v2ray*", "mihomo*",
+            "flclash*", "sing-box*", "utools*", "powertoys*", "listary*", "kokatai",
+        ],
+    },
+];
+
+const STARTER_SITE_CATS: &[StarterSpec] = &[
+    StarterSpec {
+        zh: "开发与 AI",
+        en: "Dev & AI",
+        color: "#5886f2",
+        icon: "emoji:1",
+        rules: &[
+            "github.com", "gitlab.com", "stackoverflow.com", "npmjs.com", "crates.io",
+            "docs.rs", "developer.mozilla.org", "vercel.com", "cloudflare.com",
+            "juejin.cn", "csdn.net", "cnblogs.com", "v2ex.com", "huggingface.co",
+            "chatgpt.com", "openai.com", "claude.ai", "gemini.google.com",
+            "aistudio.google.com", "deepseek.com", "localhost", "127.0.0.1",
+        ],
+    },
+    StarterSpec {
+        zh: "检索与资讯",
+        en: "Search & Info",
+        color: "#0097d2",
+        icon: "emoji:2",
+        rules: &[
+            "google.com", "bing.com", "baidu.com", "duckduckgo.com", "wikipedia.org",
+            "zhihu.com", "36kr.com", "sspai.com", "news.ycombinator.com",
+        ],
+    },
+    StarterSpec {
+        zh: "影音与社交",
+        en: "Media & Social",
+        color: "#e15955",
+        icon: "emoji:6",
+        rules: &[
+            "bilibili.com", "youtube.com", "douyin.com", "tiktok.com", "twitch.tv",
+            "netflix.com", "weibo.com", "xiaohongshu.com", "reddit.com", "x.com",
+            "twitter.com", "music.163.com", "y.qq.com",
+        ],
+    },
+    StarterSpec {
+        zh: "办公与文档",
+        en: "Docs & Cloud",
+        color: "#d36d00",
+        icon: "emoji:4",
+        rules: &[
+            "docs.google.com", "drive.google.com", "notion.so", "yuque.com", "kdocs.cn",
+            "feishu.cn", "wolai.com", "flowus.cn", "mail.google.com", "outlook.live.com",
+        ],
+    },
+    StarterSpec {
+        zh: "设计灵感",
+        en: "Design",
+        color: "#be62c4",
+        icon: "emoji:5",
+        rules: &[
+            "figma.com", "dribbble.com", "behance.net", "canva.com", "huaban.com",
+            "pinterest.com", "iconfont.cn", "unsplash.com",
+        ],
+    },
+    StarterSpec {
+        zh: "购物与生活",
+        en: "Shopping & Life",
+        color: "#37a643",
+        icon: "emoji:7",
+        rules: &[
+            "taobao.com", "tmall.com", "jd.com", "amazon.com", "pinduoduo.com",
+            "meituan.com", "dianping.com",
+        ],
+    },
+];
+
+/// Add built-in starter categories and wildcard rules in the current UI language, then sort already-recorded
+/// uncategorized apps and websites that match those rules. Existing categories, rules and categorized items are kept
+/// untouched; no phantom apps/sites are inserted. `dry_run`: preview counts only.
+pub fn apply_starter_categories(db: &Db, dry_run: bool) -> Result<CategoryImport> {
+    let zh = crate::i18n::lang().code().starts_with("zh");
+    let mut out = CategoryImport::default();
+    let mut c = db.conn();
+    let tx = c.transaction()?;
+    let mut to = Adder::new(&tx)?;
+
+    let add_specs = |to: &mut Adder<'_>, kind: RuleKind, specs: &[StarterSpec]| -> Result<()> {
+        for (i, s) in specs.iter().enumerate() {
+            let cat = NewCategory {
+                name: (if zh { s.zh } else { s.en }).to_string(),
+                color: color_in(s.color, i),
+                icon_file: icon_in(s.icon),
+            };
+            to.category(kind, &cat)?;
+            for p in s.rules {
+                to.rule(kind, &cat, p)?;
+            }
+        }
+        Ok(())
+    };
+    add_specs(&mut to, RuleKind::App, STARTER_APP_CATS)?;
+    add_specs(&mut to, RuleKind::Site, STARTER_SITE_CATS)?;
+    (out.categories, out.rules, out.skipped_rules) = (to.created, to.added, to.skipped);
+    drop(to);
+
+    // Count already-categorized items so the preview can assure the user nothing existing is overwritten.
+    let kept_apps: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM AppModels WHERE COALESCE(CategoryID,0) IN (SELECT ID FROM CategoryModels)",
+        [],
+        |r| r.get(0),
+    )?;
+    let kept_sites: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM WebSiteModels WHERE COALESCE(CategoryID,0) IN (SELECT ID FROM WebSiteCategoryModels)",
+        [],
+        |r| r.get(0),
+    )?;
+    out.kept = (kept_apps + kept_sites).max(0) as usize;
+
+    // Sort only existing uncategorized apps and websites using the rules now in the transaction.
+    let app_rows: Vec<(i64, String, String)> = {
+        let mut s = tx.prepare(&format!(
+            "SELECT ID, COALESCE(Name,''), COALESCE(File,'') FROM AppModels WHERE {}",
+            RuleKind::App.unsorted()
+        ))?;
+        let r = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        r
+    };
+    for (id, name, file) in app_rows {
+        let cat = category_for(&tx, RuleKind::App, &name, &file);
+        if cat > 0 {
+            tx.execute("UPDATE AppModels SET CategoryID=?1 WHERE ID=?2", params![cat, id])?;
+            out.apps += 1;
+        }
+    }
+
+    let site_rows: Vec<(i64, String)> = {
+        let mut s = tx.prepare(&format!(
+            "SELECT ID, COALESCE(Domain,'') FROM WebSiteModels WHERE {}",
+            RuleKind::Site.unsorted()
+        ))?;
+        let r = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        r
+    };
+    for (id, domain) in site_rows {
+        let cat = category_for(&tx, RuleKind::Site, &domain, "");
+        if cat > 0 {
+            tx.execute("UPDATE WebSiteModels SET CategoryID=?1 WHERE ID=?2", params![cat, id])?;
+            out.sites += 1;
+        }
+    }
+
+    if dry_run {
+        return Ok(out);
+    }
+    tx.commit()?;
+    drop(c);
+    db.apps_changed();
+    db.web_changed();
+    log::info!("starter categories applied: {out:?}");
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,5 +755,38 @@ mod tests {
         assert_eq!(p(r#"{"Format":"tai-categories","Version":2,"Apps":[1]}"#), FileError::Newer);
         assert_eq!(CategoryFile::parse(b"\xff\xfe{").unwrap_err(), FileError::Bad);
         assert!(CategoryFile::parse("\u{feff}{\"Format\":\"tai-categories\",\"Version\":1,\"More\":true}".as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn starter_categories_dry_run_and_apply_preserves_existing() {
+        let db = Db::open_in_memory().unwrap();
+        let custom = app_cat(&db, "MyWork", &[], &[]);
+        db.ensure_app("code", "VS Code", "", r"C:\Apps\Code.exe").unwrap();
+        db.ensure_app("msedge", "Edge", "", r"C:\Apps\msedge.exe").unwrap();
+        db.ensure_app("customapp", "Custom", "", r"C:\Apps\custom.exe").unwrap();
+        let custom_id: i64 = db.conn().query_row("SELECT ID FROM AppModels WHERE Name='customapp'", [], |r| r.get(0)).unwrap();
+        db.set_app_category(&[custom_id], custom).unwrap();
+        let gh = site(&db, "github.com", 0);
+        let bili = site(&db, "bilibili.com", 0);
+
+        // dry_run counts everything without touching the database.
+        let preview = apply_starter_categories(&db, true).unwrap();
+        assert_eq!(preview.categories, STARTER_APP_CATS.len() + STARTER_SITE_CATS.len());
+        assert_eq!((preview.apps, preview.sites, preview.kept), (2, 2, 1));
+        assert_eq!(db.categories().unwrap().len(), 1);
+        assert_eq!(db.web_categories().unwrap().len(), 0);
+
+        // apply commits and sorts only matching uncategorized items; no phantom apps/sites created.
+        let applied = apply_starter_categories(&db, false).unwrap();
+        assert_eq!(applied, preview);
+        assert_eq!(db.all_apps().unwrap().len(), 3);
+        assert_eq!(db.all_sites().unwrap().len(), 2);
+        assert_eq!(db.app_by_id(custom_id).unwrap().unwrap().category_id, custom);
+        assert!(db.site_by_id(gh).unwrap().unwrap().category_id > 0);
+        assert!(db.site_by_id(bili).unwrap().unwrap().category_id > 0);
+
+        // Running again is idempotent.
+        let again = apply_starter_categories(&db, false).unwrap();
+        assert_eq!((again.categories, again.rules, again.apps, again.sites), (0, 0, 0, 0));
     }
 }

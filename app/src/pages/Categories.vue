@@ -302,6 +302,10 @@ const tbTitle = computed(() => t("cats.title", { period: W.value.tag }));
           />
           <Skeleton v-else class="sk" :radius="8" />
         </div>
+        <div class="cell evt">
+          <CatEvents v-if="page" :kind="page.kind" :page="page" @open-cat="openCat" @open-item="openItemMonth" />
+          <Skeleton v-else class="sk" :radius="8" />
+        </div>
       </div>
       <div class="rgrid">
         <div class="rrow rtop">
@@ -324,10 +328,6 @@ const tbTitle = computed(() => t("cats.title", { period: W.value.tag }));
           </div>
         </div>
         <div class="rrow rbot">
-          <div class="cell evt">
-            <CatEvents v-if="page" :kind="page.kind" :page="page" @open-cat="openCat" @open-item="openItemMonth" />
-            <Skeleton v-else class="sk" :radius="8" />
-          </div>
           <div class="cell hm">
             <CatDayHeat :kind="kind" :sel="sel" :tick="heatTick" @open-cat="openCat" @open-day="openDay" />
           </div>
@@ -359,9 +359,17 @@ const tbTitle = computed(() => t("cats.title", { period: W.value.tag }));
   min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: 8px;
 }
 .cell.led {
-  flex: 1;
+  flex: 0 1 auto;
+  max-height: 58%;
+  display: flex;
+  flex-direction: column;
+}
+.cell.evt {
+  flex: 1 1 0;
+  min-height: 180px;
 }
 .rgrid {
   flex: 1;
@@ -383,7 +391,7 @@ const tbTitle = computed(() => t("cats.title", { period: W.value.tag }));
 }
 .rbot {
   flex: 49 1 0;
-  grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 .cell {
   min-width: 0;

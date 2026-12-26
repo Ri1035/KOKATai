@@ -16,7 +16,8 @@
 
 - **Rust 核心与 Tauri 壳**：完成 `db.rs`（3 张新表 `WITHOUT ROWID`）、`store.rs`、`pending.rs`、`ledger.rs`、`session.rs`、`config.rs`、`win.rs`、`tracker.rs`、`rules.rs`、`cat_io.rs`、`lib.rs`、`commands.rs`、`diagnostics.rs`、`update.rs` 全部改动，新增三时构成、开机离屏推算、5 类模板整合与一次性迁移、两位版本格式化等单元测试，编译零警告。
 - **前端界面**：新增 `TimeBreakdownModal.vue`、`UncategorizedManager.vue`，改造 `Overlay.vue`、`Overview.vue`、`AppDetail.vue`、`IdentityCard.vue`、`Categories.vue`、`CatLedger.vue`、`CatCard.vue`、`CatDayHeat.vue`、`CatShareTrend.vue`、`Settings.vue`、`SettingSection.vue`、`store.ts`、`ThemeToggle.vue` 与中英文词条（2191 逻辑键）。
-- **测试与校验**：`scripts\verify.ps1` 全量通过（版本 `v2.2 / 2.2.0 / extension 2.2`，locale 2191 逻辑键平衡，`npm run build` 1169 modules，`cargo test --workspace` 420 passed / 0 failed / 7 ignored，扩展 Node 测试 3 passed）。
+- **分类页与设置页二次精调**：将「分类大事记」移至左栏「分类账本」下方（`CatLedger` 自适应紧贴高度，零空白空洞），右侧「每天用得最多的是哪类」全宽铺开；设置页移除左侧竖向长菜单，重构为与主顶栏一致的 6 组顶部滑块胶囊（`常规 / 规则 / 网站 / 未分类 / 数据 / 关于`），中英词条同步至 2197 逻辑键，CDP 实测 1024/1120/1440px 全程零裁切零报错。
+- **测试与校验**：`scripts\verify.ps1` 全量通过（版本 `v2.2 / 2.2.0 / extension 2.2`，locale 2197 逻辑键平衡，`npm run build` 1169 modules，`cargo test --workspace` 420 passed / 0 failed / 7 ignored，扩展 Node 测试 3 passed）。
 - **脱敏沙箱 CDP 视觉与性能验收**：
   - 使用 100% 合成数据沙箱（`%TEMP%\kokatai-v22-demo`）截取 `docs/screenshot-v2.2.png`（浅色）与 `docs/screenshot-v2.2-dark.png`（深色）及 6 张交互核查图，逐张确认浅色默认、时间构成弹窗、应用详情页活跃/静止行、1024px 窄窗分类页零裁切、设置页独立单页与跨页搜索、未分类页与顶部居中圆角胶囊提示（`top: 54px, centerOffsetPx: 0, borderRadius: 999px`）、全程 `v2.2` 且 `errors=[]`。
   - 托盘静默 `--selfStart` 实测工作集 **6.85 MB**、私有内存 **4.05 MB**（单进程），且无窗口状态 `kokatai.exe --quit` 正常退出（ExitCode 0）；完整模式 8 卡冷启动 3 次 CDP 中位数 **631 ms**。

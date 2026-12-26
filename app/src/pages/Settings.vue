@@ -237,17 +237,14 @@ const query = ref("");
 const searching = computed(() => query.value.trim().length > 0);
 const uncCounts = ref({ app: 0, site: 0 });
 const uncTotal = computed(() => uncCounts.value.app + uncCounts.value.site);
-// ≥900px the search box sits in the sticky left index, between the Tai card and the section list (owner: "搜索应该放到
-//红框这里，而不是右侧"); narrower the index collapses into a chip row, so the search stays in the header row.
 const ww = useWindowWidth();
-const idxSearch = computed(() => ww.value >= 900);
 provide(QUERY_KEY, query);
 const vis = reactive(new Map<string, boolean>());
 provide(VIS_KEY, vis);
 const hidden = computed(() => new Set(SECTIONS.filter((s) => vis.get(s.id) === false).map((s) => s.id as string)));
 const noMatch = computed(() => searching.value && hidden.value.size === SECTIONS.length);
 
-// ------------------------------------------------------------------ index (left)
+// ------------------------------------------------------------------ top sliding tabs (6 merged groups)
 const SECTIONS = [
   { id: "general", icon: "settings" },
   { id: "appearance", icon: "sun" },
@@ -262,6 +259,31 @@ const SECTIONS = [
   { id: "about", icon: "info" },
 ] as const satisfies readonly { id: string; icon: string }[];
 type SectionId = (typeof SECTIONS)[number]["id"];
+
+const TABS = [
+  { id: "general", icon: "settings", sections: ["general", "appearance", "startup", "live"] as const },
+  { id: "rules", icon: "eyeoff", sections: ["behavior", "reminders", "links"] as const },
+  { id: "web", icon: "globe", sections: ["web"] as const },
+  { id: "uncategorized", icon: "inbox", sections: ["uncategorized"] as const },
+  { id: "data", icon: "database", sections: ["data"] as const },
+  { id: "about", icon: "info", sections: ["about"] as const },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
+
+const TAB_OF: Record<SectionId, TabId> = {
+  general: "general",
+  appearance: "general",
+  startup: "general",
+  live: "general",
+  behavior: "rules",
+  reminders: "rules",
+  links: "rules",
+  web: "web",
+  uncategorized: "uncategorized",
+  data: "data",
+  about: "about",
+};
+
 /** Section accent colours (palette vars → live re-theme). */
 const SECTION_ACCENT: Record<SectionId, string> = {
   general: "var(--chart-7)",
@@ -279,44 +301,60 @@ const SECTION_ACCENT: Record<SectionId, string> = {
 
 /** Groups with at least two apps: the others do nothing. */
 const liveLinks = computed(() => cfg.value?.Links.filter((l) => l.ProcessList.length >= 2).length ?? 0);
-/** Small right-aligned status per index item (iOS sidebar "detail"). */
-const indexDetail = computed<Partial<Record<SectionId, { t: string; c?: string; dot?: boolean }>>>(() => {
+/** Compact status badge on top sliding tabs where genuinely informative. */
+const tabBadge = computed<Partial<Record<TabId, { t?: string; c?: string; dot?: boolean }>>>(() => {
   const c = cfg.value;
   if (!c) return {};
-  const b = c.Behavior;
   return {
-    appearance: { t: themeName(c.General.Theme) },
-    startup: { t: t(c.General.IsStartatboot ? "set.idx.autostart" : "set.idx.off") },
-    live: { t: t(live.value?.Strip || live.value?.Panel ? "set.idx.on" : "set.idx.off") },
     web: !c.General.IsWebEnabled
-      ? { t: t("set.idx.off") }
-      : info.value
-        ? info.value.webServerRunning
-          ? {
-              t: info.value.connectedCount > 0 ? t("set.ext.idxConnected", { n: info.value.connectedBrowsers.length || info.value.connectedCount }) : t("set.srv.on"),
-              c: "var(--success)",
-              dot: true,
-            }
-          : info.value.sandbox
-            ? { t: t("set.srv.test") }
-            : { t: t("set.srv.off"), c: "var(--destructive)", dot: true }
-        : { t: "…" },
-    behavior: { t: String(b.IgnoreProcessList.length + b.IgnoreURLList.length) },
-    uncategorized: uncTotal.value > 0 ? { t: String(uncTotal.value), c: "var(--primary-text)" } : { t: "0" },
-    reminders: { t: String(c.Reminders.filter((r) => r.Enabled).length) },
-    links: { t: c.Links.length ? `${liveLinks.value}/${c.Links.length}` : "0" },
-    data: c.Backup.IsEnabled && state.backup?.error ? { t: t("set.idx.backupFailed"), c: "var(--destructive)", dot: true } : undefined,
-    about: state.update ? { t: t("set.idx.update"), c: "var(--primary-text)", dot: true } : { t: info.value ? `v${info.value.version}` : "" },
+      ? undefined
+      : info.value?.webServerRunning
+        ? info.value.connectedCount > 0
+          ? { t: String(info.value.connectedBrowsers.length || info.value.connectedCount), c: "var(--success)", dot: true }
+          : { c: "var(--success)", dot: true }
+        : info.value && !info.value.sandbox
+          ? { c: "var(--destructive)", dot: true }
+          : undefined,
+    uncategorized: uncTotal.value > 0 ? { t: String(uncTotal.value), c: "var(--primary-text)" } : undefined,
+    data: c.Backup.IsEnabled && state.backup?.error ? { c: "var(--destructive)", dot: true } : undefined,
+    about: state.update ? { c: "var(--primary-text)", dot: true } : undefined,
   };
 });
 
-// ------------------------------------------------------------------ single-page menu switching
-const active = ref<SectionId>("general");
+// ------------------------------------------------------------------ sliding capsule indicator (matches TopBar.vue)
+const activeTab = ref<TabId>("general");
 const root = ref<HTMLElement>();
+const capRef = ref<HTMLElement>();
+const tabEls = new Map<TabId, HTMLElement>();
+const ind = ref({ x: 0, w: 0, ready: false });
 let scroller: HTMLElement | null = null;
+let capRo: ResizeObserver | null = null;
+
+function setTabEl(id: TabId, el: unknown) {
+  if (el instanceof HTMLElement) tabEls.set(id, el);
+  else tabEls.delete(id);
+}
+
+function measureTab() {
+  const el = tabEls.get(activeTab.value);
+  if (!el || el.offsetWidth <= 0) return;
+  ind.value = { x: el.offsetLeft, w: el.offsetWidth, ready: ind.value.ready };
+  if (!ind.value.ready) {
+    requestAnimationFrame(() => {
+      ind.value = { ...ind.value, ready: true };
+    });
+  }
+}
+
+watch([activeTab, uncTotal, () => info.value?.connectedCount, () => cfg.value?.General.Language, ww], () => {
+  nextTick(measureTab);
+});
 
 function isShown(id: SectionId): boolean {
-  return searching.value || active.value === id;
+  return searching.value || activeTab.value === TAB_OF[id];
+}
+function tabHidden(tab: (typeof TABS)[number]): boolean {
+  return searching.value && tab.sections.every((sid) => vis.get(sid) === false);
 }
 function findScroller(el: HTMLElement | null): HTMLElement | null {
   for (let p = el?.parentElement; p; p = p.parentElement) {
@@ -325,26 +363,49 @@ function findScroller(el: HTMLElement | null): HTMLElement | null {
   }
   return null;
 }
-function go(id: string) {
-  if (!SECTIONS.some((s) => s.id === id)) return;
+function selectTab(id: TabId) {
   if (searching.value) query.value = "";
-  active.value = id as SectionId;
+  activeTab.value = id;
   history.replaceState(history.state, "", `#/settings#${id}`);
   nextTick(() => {
+    measureTab();
     if (!scroller) scroller = findScroller(root.value ?? null);
     scroller?.scrollTo({ top: 0, behavior: "auto" });
   });
 }
+function go(id: string) {
+  const asTab = TABS.find((tb) => tb.id === id)?.id;
+  if (asTab) {
+    selectTab(asTab);
+    return;
+  }
+  if (!SECTIONS.some((s) => s.id === id)) return;
+  const sid = id as SectionId;
+  const targetTab = TAB_OF[sid];
+  if (searching.value) query.value = "";
+  activeTab.value = targetTab;
+  history.replaceState(history.state, "", `#/settings#${sid}`);
+  nextTick(() => {
+    measureTab();
+    const isFirst = TABS.find((tb) => tb.id === targetTab)?.sections[0] === sid;
+    if (isFirst) {
+      if (!scroller) scroller = findScroller(root.value ?? null);
+      scroller?.scrollTo({ top: 0, behavior: "auto" });
+    } else {
+      document.getElementById(`s-${sid}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+}
 async function jumpToHash() {
   const h = (route.hash || "").replace(/^#/, "");
-  // One row, not a section: from the notice about window titles.
   if (h === "titles") {
     query.value = "";
-    active.value = "behavior";
+    activeTab.value = "rules";
     await nextTick();
+    measureTab();
     return void requestAnimationFrame(() => pickRule("titles", "auto"));
   }
-  if (!h || !SECTIONS.some((s) => s.id === h)) return;
+  if (!h) return;
   go(h);
 }
 
@@ -352,6 +413,11 @@ async function jumpToHash() {
 watch(() => route.hash, jumpToHash);
 onMounted(async () => {
   scroller = findScroller(root.value ?? null);
+  if (capRef.value && typeof ResizeObserver !== "undefined") {
+    capRo = new ResizeObserver(() => measureTab());
+    capRo.observe(capRef.value);
+  }
+  nextTick(measureTab);
   refreshInfo();
   countTitles();
   if (!cfg.value) {
@@ -366,8 +432,10 @@ onMounted(async () => {
     }
   }
   jumpToHash();
+  nextTick(measureTab);
 });
 onBeforeUnmount(() => {
+  capRo?.disconnect();
   clearTimeout(flashTimer);
   if (pending) doSave(); // flush a change made <300ms before leaving
 });
@@ -773,55 +841,65 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
 
 <template>
   <div ref="root" class="page st-page">
-    <div class="page-header">
-      <h1 class="page-title">{{ t("nav.settings") }}</h1>
-      <span class="save" :class="{ saving, saved: savedFlash && !saving }">
-        <span v-if="saving" class="spin" />
-        <Icon v-else-if="savedFlash" name="check" :size="12" />
-        {{ saveText }}
-      </span>
-      <!-- ≥900px the search lives in the left index under the Tai card; narrower here -->
-      <div v-if="!idxSearch" class="hd-r">
-        <SearchInput v-model="query" size="sm" :width="200" :placeholder="t('set.search')" hotkey />
+    <!-- Unified top sticky bar: compact KOKATai status + sliding capsule tabs + search -->
+    <div class="st-top">
+      <div class="st-bar">
+        <div class="st-left">
+          <button type="button" class="brand-pill" :title="t('set.sec.about')" @click="selectTab('about')">
+            <LogoMark :size="20" :paused="state.status.state === 'paused'" />
+            <span class="bp-n">KOKATai</span>
+            <span class="bp-s">
+              <span class="b-dot" :class="state.status.state" />{{ statusName(state.status.state) }}<template v-if="info"> · v{{ info.version }}</template>
+            </span>
+          </button>
+          <span class="save" :class="{ saving, saved: savedFlash && !saving }">
+            <span v-if="saving" class="spin" />
+            <Icon v-else-if="savedFlash" name="check" :size="12" />
+            {{ saveText }}
+          </span>
+        </div>
+
+        <nav ref="capRef" class="st-capsule" :class="{ searching }" :aria-label="t('set.sections')">
+          <span
+            class="st-ind"
+            :class="{ ready: ind.ready }"
+            :style="{
+              transform: `translateX(${ind.x}px)`,
+              width: `${ind.w}px`,
+              opacity: ind.w > 0 && !searching ? 1 : 0,
+            }"
+            aria-hidden="true"
+          />
+          <button
+            v-for="tb in TABS"
+            :key="tb.id"
+            :ref="(el) => setTabEl(tb.id, el)"
+            type="button"
+            class="st-tab"
+            :data-active="!searching && activeTab === tb.id"
+            :class="{ off: tabHidden(tb) }"
+            :aria-current="!searching && activeTab === tb.id ? 'page' : undefined"
+            @click="selectTab(tb.id)"
+          >
+            <Icon :name="tb.icon" :size="13" class="st-ic" />
+            <span>{{ t(`set.tab.${tb.id}`) }}</span>
+            <span
+              v-if="tabBadge[tb.id]"
+              class="st-bdg tnum"
+              :style="tabBadge[tb.id]?.c ? { color: tabBadge[tb.id]?.c } : undefined"
+            >
+              <span v-if="tabBadge[tb.id]?.dot" class="st-dot" />{{ tabBadge[tb.id]?.t }}
+            </span>
+          </button>
+        </nav>
+
+        <div class="st-right">
+          <SearchInput v-model="query" size="sm" :width="176" :placeholder="t('set.search')" hotkey />
+        </div>
       </div>
     </div>
 
     <div class="layout">
-      <!-- ============================== index -->
-      <nav class="idx" :aria-label="t('set.sections')">
-        <button type="button" class="brand" @click="go('about')">
-          <LogoMark :size="30" :paused="state.status.state === 'paused'" />
-          <span class="b-t">
-            <span class="b-n">KOKATai</span>
-            <span class="b-s">
-              <span class="b-dot" :class="state.status.state" />{{ statusName(state.status.state) }}<template v-if="info"> · v{{ info.version }}</template>
-            </span>
-          </span>
-        </button>
-        <SearchInput v-if="idxSearch" v-model="query" class="idx-search" width="100%" :placeholder="t('set.search')" hotkey />
-        <div class="ilist">
-          <button
-            v-for="s in SECTIONS"
-            :key="s.id"
-            type="button"
-            class="ni"
-            :class="{ on: active === s.id, off: hidden.has(s.id) }"
-            :aria-current="active === s.id ? 'true' : undefined"
-            @click="go(s.id)"
-          >
-            <Icon :name="s.icon" :size="14" class="ni-i" :style="{ color: SECTION_ACCENT[s.id] }" />
-            <span class="ni-l">{{ t(`set.sec.${s.id}`) }}</span>
-            <span
-              v-if="indexDetail[s.id]?.t"
-              class="ni-d tnum"
-              :style="indexDetail[s.id]?.c ? { color: indexDetail[s.id]?.c } : undefined"
-            >
-              <span v-if="indexDetail[s.id]?.dot" class="ni-dot" />{{ indexDetail[s.id]?.t }}
-            </span>
-          </button>
-        </div>
-      </nav>
-
       <!-- ============================== groups -->
       <div v-if="!cfg" class="col">
         <div v-for="g in 3" :key="g" class="sk-g">
@@ -1347,7 +1425,60 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
 </template>
 
 <style scoped>
-/* ---------------------------------------------------------------- header */
+/* ---------------------------------------------------------------- top sliding bar */
+.st-top {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  margin: -12px -18px 12px;
+  padding: 10px 18px 8px;
+  background: color-mix(in oklab, var(--background) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+.st-bar {
+  max-width: 1064px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.st-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--card-border, var(--border));
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--foreground);
+  transition: border-color var(--dur-1), background var(--dur-1);
+}
+.brand-pill:hover {
+  border-color: color-mix(in oklab, var(--border) 50%, var(--muted-foreground));
+}
+.bp-n {
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.bp-s {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
 .save {
   display: inline-flex;
   align-items: center;
@@ -1355,6 +1486,7 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
   font-size: var(--fs-sm);
   color: var(--subtle-foreground);
   transition: color var(--dur-2);
+  white-space: nowrap;
 }
 .save.saving {
   color: var(--muted-foreground);
@@ -1374,17 +1506,94 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
     opacity: 0.3;
   }
 }
-.hd-r {
-  margin-left: auto;
+
+/* Sliding capsule nav matching TopBar.vue */
+.st-capsule {
+  flex: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  height: 30px;
+  padding: 2px;
+  border-radius: var(--radius-lg);
+  background: var(--muted);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.st-ind {
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  z-index: 0;
+  border-radius: var(--radius-md);
+  background: var(--pill-bg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+}
+html.dark .st-ind {
+  background: color-mix(in oklab, var(--input) 30%, var(--background));
+  box-shadow: inset 0 0 0 1px var(--input);
+}
+.st-ind.ready {
+  transition: transform var(--dur-3) var(--ease-spring), width var(--dur-3) var(--ease-spring), opacity var(--dur-2) var(--ease-out);
+}
+.st-tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: var(--fs-base);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-1), opacity var(--dur-2);
+}
+.st-tab:hover,
+.st-tab[data-active="true"] {
+  color: var(--foreground);
+}
+.st-tab.off {
+  opacity: 0.32;
+}
+.st-ic {
+  flex: none;
+}
+.st-bdg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.st-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.st-right {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
 }
 
 /* ---------------------------------------------------------------- layout */
 .layout {
+  max-width: 1064px;
+  margin: 0 auto;
   display: grid;
-  grid-template-columns: 184px minmax(0, 760px) 280px;
+  grid-template-columns: minmax(0, 780px) 272px;
   justify-content: center;
   gap: 12px;
   align-items: start;
@@ -1392,80 +1601,14 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
 .col {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
-  padding-top: 4px;
+  padding-bottom: 16px;
 }
 .side {
   position: sticky;
-  top: calc(var(--subheader-h) + 8px);
-  padding-top: 4px;
+  top: 56px;
   min-width: 0;
-}
-/* search: full index width, between the Tai card and the section list; sticks with the index. 34px — a real
-   control next to the 50px Tai card, not a thin 28px strip */
-.idx .idx-search {
-  flex: none;
-  height: 34px;
-}
-/* content scrolls under the sticky header through a short fade, never as a half-cut line of text */
-.st-page > .page-header::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: 12px;
-  background: linear-gradient(var(--background), color-mix(in oklab, var(--background) 0%, transparent));
-  pointer-events: none;
-}
-.tail {
-  height: 40vh; /* lets the last sections scroll to the top so the index can highlight them */
-}
-
-/* ---------------------------------------------------------------- index */
-.idx {
-  position: sticky;
-  top: calc(var(--subheader-h) + 8px);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 4px;
-  min-width: 0;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 10px;
-  border: 1px solid var(--card-border, var(--border));
-  border-radius: var(--card-radius);
-  background: var(--card);
-  text-align: left;
-  transition: border-color var(--dur-1);
-}
-.brand:hover {
-  border-color: color-mix(in oklab, var(--border) 60%, var(--muted-foreground));
-}
-.b-t {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.b-n {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
-}
-.b-s {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .b-dot {
   flex: none;
@@ -1485,64 +1628,6 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
 }
 .b-dot.error {
   background: var(--destructive);
-}
-.ilist {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-/* shadcn sidebar menu button */
-.ni {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  font-size: 12px;
-  color: var(--foreground);
-  text-align: left;
-  transition: background var(--dur-1), color var(--dur-1), opacity var(--dur-2);
-}
-.ni:hover {
-  background: var(--muted);
-}
-.ni.on {
-  background: var(--muted);
-  font-weight: 500;
-}
-.ni-i {
-  flex: none;
-  transition: color 200ms;
-}
-.ni.off {
-  opacity: 0.35;
-}
-.ni-l {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ni-d {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 76px;
-  overflow: hidden;
-  font-size: 11px;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-}
-.ni-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 /* ---------------------------------------------------------------- rows */
@@ -1754,54 +1839,33 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
 }
 
 /* ---------------------------------------------------------------- responsive */
-@media (max-width: 1359px) {
-  /* no right column: the cards take the rest of the width, so no empty gutter left of the index */
+@media (max-width: 1179px) {
   .layout {
-    grid-template-columns: 176px minmax(0, 1fr);
+    max-width: 820px;
+    grid-template-columns: minmax(0, 1fr);
   }
   .side {
     display: none;
   }
 }
+@media (max-width: 980px) {
+  .bp-s,
+  .save {
+    display: none;
+  }
+  .st-tab {
+    padding: 0 9px;
+  }
+}
 @media (max-width: 899px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+  .st-top {
+    margin: -10px -12px 10px;
+    padding: 8px 12px;
   }
-  .idx {
-    top: var(--subheader-h);
-    z-index: 5;
-    padding: 4px 0 6px;
-    background: var(--background);
-  }
-  .brand {
+  .brand-pill {
     display: none;
   }
-  .ilist {
-    flex-direction: row;
-    gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .ni {
-    flex: none;
-    height: 28px;
-    padding: 0 10px 0 8px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--card);
-    font-size: 12px;
-  }
-  .ni.on {
-    background: var(--muted);
-  }
-  .ni-d {
-    display: none;
-  }
-  html:not(:lang(zh)) .ni {
-    padding: 0 8px;
-  }
-  html:not(:lang(zh)) .ni-i {
+  html:not(:lang(zh)) .st-ic {
     display: none;
   }
 }

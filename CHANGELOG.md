@@ -17,8 +17,8 @@
 - **5 类智能规则库与一次性升级迁移**：
   - `crates/tai-core/src/rules.rs`、`cat_io.rs`：精简为 5 大应用分类（开发与 AI、办公与创作、浏览与沟通、影音娱乐、系统与工具）与 5 大网站分类（开发与 AI、学习与办公、检索与资讯、影音与社交、设计与工具），全量采用 `*.domain.com` 子域通配并扩展 `AppModels.Description` 兜底匹配（350+ 规则）；新增 `apply_starter_categories_with(db, dry_run, overwrite)` 与由 `MetaModels['starter_rev'] = 'v2.2'` 保护的一次性启动迁移 `migrate_starter_v22`（整合旧默认分类并重分类存量项目，同时完整保留用户自定义分类）。
 - **分类页、设置页、弹窗提示与两位版本号全面重构**：
-  - `app/src/pages/Categories.vue`、`CatLedger.vue`、`CatCard.vue`、`CatDayHeat.vue`、`CatShareTrend.vue`：移除左下角「未分类 · 先归大头」卡片，左栏全高给分类账本并改为两行工具栏；右侧改为 `minmax(0, ...)` 百分比网格，彻底消除窄窗 `+ 新建` 与 `含未分类` 右侧裁切。
-  - `app/src/pages/Settings.vue`、`SettingSection.vue`、`UncategorizedManager.vue`：设置页取消整页长滚动与 scroll-spy，改为**点击切换独立子页**（保留跨页实时搜索）；新增侧栏「**未分类**」专属管理页（带实时数量徽章、搜索、一键智能补全、重置 5 类并重分类、批量/逐行归类与撤销）；静止判定时长改为 `5 / 15 / 30 / 60 分钟` 快捷分段控件；修复 `store.ts` 与 `ThemeToggle.vue` 首帧回退，默认外观统一为**浅色主题**。
+  - `app/src/pages/Categories.vue`、`CatLedger.vue`、`CatCard.vue`、`CatDayHeat.vue`、`CatShareTrend.vue`：移除左下角「未分类 · 先归大头」卡片并将「分类大事记」移至左下填充空位，分类账本自适应行高紧贴内容，右侧「每天用得最多的是哪类」全宽展开，彻底消除左下空白与窄窗 `+ 新建`、`含未分类` 裁切。
+  - `app/src/pages/Settings.vue`、`SettingSection.vue`、`UncategorizedManager.vue`：移除设置页左侧竖向长栏，改为与顶栏一致的**顶部居中滑块胶囊菜单**（合并为 6 组紧凑页面：`常规 / 规则 / 网站 / 未分类 / 数据 / 关于`，保留跨页实时搜索），新增专属「**未分类**」管理页（带实时数量徽章、一键智能补全、重置 5 类并重分类、批量/逐行归类与撤销）；静止判定时长改为 `5 / 15 / 30 / 60 分钟` 快捷分段控件；修复 `store.ts` 与 `ThemeToggle.vue` 首帧回退，默认外观统一为**浅色主题**。
   - `app/src/components/Overlay.vue`：统一 `.toasts` 与 `.utoast` 为顶部居中圆角胶囊提示栈（`border-radius: 999px`），移除原左下角遮挡卡片的定位逻辑。
   - `crates/tai-core/src/lib.rs`、`app/src-tauri/src/{commands,diagnostics,lib,update}.rs`：新增 `display_version()`，所有用户可见界面、诊断信息、启动日志与更新提示均显示两位 `v2.2`（不再暴露三段 `v2.2.0`）。
 - **版本与文档**：
@@ -27,7 +27,7 @@
 
 ### 验证摘要
 
-- `scripts/verify.ps1`：通过；版本 `v2.2 / 2.2.0 / extension 2.2`，locale 2191 逻辑键（zh 2191 / en 2396）占位符平衡，`npm run build` 通过（1169 modules），`cargo test --workspace` **420 passed**（419 `tai-core` + 1 C# 兼容），0 failed，7 ignored；扩展 Node 测试 3 passed，0 failed。
+- `scripts/verify.ps1`：通过；版本 `v2.2 / 2.2.0 / extension 2.2`，locale 2197 逻辑键（zh 2197 / en 2402）占位符平衡，`npm run build` 通过（1169 modules），`cargo test --workspace` **420 passed**（419 `tai-core` + 1 C# 兼容），0 failed，7 ignored；扩展 Node 测试 3 passed，0 failed。
 - 脱敏沙箱端到端 CDP 实测（1440×900 / 1280×800 / 1024×700）：验证默认浅色主题、`TimeBreakdownModal` 三时与离屏五段堆叠条、应用详情页内联 `活跃时间 · 静止时间`、1024px 窄窗分类页 `+ 新建` 与 `含未分类` 零裁切（均内缩 13px）、设置页独立单页切换与跨页搜索、未分类页归类弹出顶部居中圆角胶囊提示（`top: 54px, centerOffsetPx: 0, borderRadius: 999px`）、全程两位版本号 `v2.2` 且 `errors=[]`。
 - 性能与内存实测：托盘静默 `--selfStart` **6.85 MB 工作集 / 4.05 MB 私有内存（单进程）**，且无窗口状态下 `kokatai.exe --quit` 正常退出（ExitCode 0）；完整模式 8 卡冷启动 3 次 CDP 中位数 **631 ms**（宿主工作集 38.2 MiB）。
 

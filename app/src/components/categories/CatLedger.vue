@@ -250,7 +250,8 @@ const rowStyle = computed(() => ({
 
 <style scoped>
 .led {
-  height: 100%;
+  height: auto;
+  max-height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;

@@ -119,8 +119,9 @@ const closeTip = computed(() => (state.config?.General.ShowTrayIcon === false ? 
   display: flex;
   align-items: center;
   gap: 12px;
-  background: var(--background);
+  background: var(--card);
   border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 0 rgba(9, 9, 11, 0.03);
 }
 
 .left {
@@ -184,8 +185,8 @@ const closeTip = computed(() => (state.config?.General.ShowTrayIcon === false ? 
 .brand {
   flex: none;
   font-size: 13px;
-  font-weight: var(--fw-semibold);
-  letter-spacing: -0.01em;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   color: var(--foreground);
 }
 
@@ -326,7 +327,7 @@ html.dark .ind {
   place-items: center;
   color: var(--muted-foreground);
   border-radius: 0;
-  transition: background var(--dur-1), color var(--dur-1);
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 .wc button:hover {
   background: var(--hover-strong);

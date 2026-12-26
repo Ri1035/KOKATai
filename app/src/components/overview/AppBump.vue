@@ -104,7 +104,7 @@ const tails = computed(() => {
   });
   return out;
 });
-const opacity = (k: number) => (hov.value == null || hov.value === k ? 1 : 0.3);
+const opacity = (k: number) => (hov.value != null ? (hov.value === k ? 1 : 0.2) : k < 3 ? 1 : 0.72);
 
 function onPoint(ev: MouseEvent, l: BumpLane, i: number) {
   const r = l.ranks[i];
@@ -132,7 +132,7 @@ function leave() {
       <text v-for="r in 6" :key="r" :x="LEFT - 6" :y="yOf(r) + 3.5" class="rk" text-anchor="end">{{ r }}</text>
       <text :x="LEFT - 4" :y="yOf(7) + 3.5" class="rk" text-anchor="end">6+</text>
       <text v-for="(t, i) in ticks" :key="'t' + i" :x="x(i)" :y="H - 3" class="tk" text-anchor="middle">{{ t }}</text>
-      <g v-for="(l, k) in lanes" :key="l.id" :style="{ opacity: opacity(k), color: l.color }" class="lane" @mouseenter="hov = k" @click="emit('select', l.id)">
+      <g v-for="(l, k) in lanes" :key="l.id" :style="{ opacity: opacity(k), color: l.color }" :class="['lane', { active: hov === k }]" @mouseenter="hov = k" @click="emit('select', l.id)">
         <path :d="paths[k]" class="ln" />
         <path :d="paths[k]" class="hit" />
         <template v-for="(r, i) in l.ranks" :key="i">
@@ -191,7 +191,7 @@ function leave() {
 }
 .lane {
   cursor: pointer;
-  transition: opacity 150ms;
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .ln {
   fill: none;
@@ -199,6 +199,10 @@ function leave() {
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
+  transition: stroke-width 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lane.active .ln {
+  stroke-width: 2.5;
 }
 .hit {
   fill: none;
@@ -223,7 +227,7 @@ function leave() {
   gap: 4px;
   font-size: 11px;
   cursor: pointer;
-  transition: opacity 150ms;
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
   white-space: nowrap;
 }
 .tail {
@@ -232,7 +236,7 @@ function leave() {
   height: 12px;
   display: grid;
   cursor: pointer;
-  transition: opacity 150ms;
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
   border-radius: 3px;
   box-shadow: 0 0 0 1.5px var(--card);
 }

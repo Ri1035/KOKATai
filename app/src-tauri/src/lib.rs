@@ -650,6 +650,7 @@ pub fn run() {
             commands::set_live,
             commands::reminder_state,
             commands::app_info,
+            commands::browser_extensions,
             commands::app_usage,
             commands::app_usage_in_hour,
             commands::app_summary,

@@ -43,6 +43,8 @@ pub struct NotifyWeb {
 struct Client {
     ws: Mutex<WebSocket<TcpStream>>,
     outbox: Mutex<Vec<String>>,
+    /// Identified browser process key (e.g. `msedge`, `chrome`, `ego`), if resolved.
+    browser: Option<String>,
 }
 
 type Clients = Arc<Mutex<Vec<Arc<Client>>>>;
@@ -134,6 +136,15 @@ impl WebServer {
     pub fn client_count(&self) -> usize {
         self.clients.lock().len()
     }
+
+    /// Process keys of currently connected browser extensions (one entry per active connection).
+    pub fn connected_browsers(&self) -> Vec<String> {
+        self.clients
+            .lock()
+            .iter()
+            .filter_map(|c| c.browser.clone())
+            .collect()
+    }
 }
 
 impl Drop for WebServer {
@@ -175,7 +186,7 @@ fn handle_client(stream: TcpStream, shared: Arc<Shared>, stop: Arc<AtomicBool>, 
             Err(r)
         }
     }) {
-        Ok(ws) => Arc::new(Client { ws: Mutex::new(ws), outbox: Mutex::new(Vec::new()) }),
+        Ok(ws) => Arc::new(Client { ws: Mutex::new(ws), outbox: Mutex::new(Vec::new()), browser: browser.clone() }),
         Err(e) => {
             log::debug!("websocket handshake: {}", crate::diag::clip(&e.to_string(), 200));
             return;
@@ -193,6 +204,9 @@ fn handle_client(stream: TcpStream, shared: Arc<Shared>, stop: Arc<AtomicBool>, 
         }
         list.push(ws.clone());
         count = list.len();
+    }
+    if let Some(ref b) = browser {
+        crate::browser_ext::record_seen(&shared.data_dir, b);
     }
     log::info!(
         "browser extension connected: {} ({count} connected){}",

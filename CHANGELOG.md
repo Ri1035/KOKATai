@@ -2,6 +2,37 @@
 
 版本规则：`VERSION` 采用 `v主版本.次版本`（如 v1.0、v1.1），次版本逢 10 进 1（v1.9 之后为 v2.0），不出现三段式版本号。
 
+## v2.1 — 2026-12-26
+
+多浏览器扩展监测与轻量 UI/图表美化版：在「设置 › 网站统计」新增纯 Rust 三层浏览器扩展状态监测（一眼看清「扩展已安装在 xx」、在线状态、版本号与未装浏览器），并落地 5 项克制的亮/暗双主题 UI 与图表视觉抛光；零新增运行依赖、零 SQLite schema 变动、性能与内存零回退。
+
+### 新增与变更
+
+- **多浏览器扩展三层监测（「扩展已安装在 xx」）**：
+  - 新增 `crates/tai-core/src/browser_ext.rs`（含 3 项单元测试）：组合「实时 WebSocket 连接」「`Data/ExtensionBrowsers.json` 历史已连接记忆」「按需 Chromium `Preferences` / `Secure Preferences` 扫描（兼容解包扩展 `service_worker_registration_info.version`）」，过滤非浏览器协议客户端并从应用记录解析友好名称。
+  - `crates/tai-core/src/webserver.rs` 在活跃客户端上保存浏览器进程 key，连接时自动记录已见浏览器并提供 `connected_browsers()`；`app/src-tauri/src/commands.rs`、`app/src-tauri/src/lib.rs` 扩展 `AppInfo`（`connectedBrowsers` / `connectedCount`）并新增后台异步命令 `browser_extensions`（`spawn_blocking`）。
+  - `app/src/pages/Settings.vue`、`app/src/lib/api.ts`：设置 › 网站统计新增「浏览器扩展状态」清单（区分「已连接」「已安装 · 未运行（含版本号/上次连接）」「未检测到扩展」），左侧导航栏「网站统计」摘要显示实时已连浏览器数，窗口重新聚焦时自动刷新状态。
+- **5 项轻量 UI 与图表视觉抛光（0 新增依赖、内存零回退）**：
+  - `app/src/style.css` & `app/src/components/TopBar.vue`：浅色画布微沉至 `#f4f4f6`、深色卡片微提至 `#111114` 并配极克制微阴影与顶栏表面分隔，强化亮/暗双主题卡片呼吸感；统一平滑缓动 `cubic-bezier(0.22, 1, 0.36, 1)`。
+  - `app/src/components/overview/ScreenChart.vue`：面积填充改为原生 SVG `<linearGradient>` 垂直渐隐，折线圆角端点，网格线更柔和，底部每小时代表应用条增加细基线。
+  - `app/src/components/overview/AppBump.vue`：默认 Top 3 饱满、其余柔和降噪，悬停任意折线或右侧图例时清晰加粗聚焦、其余淡出至 20%。
+  - `app/src/components/overview/CategoryStrip.vue` & `app/src/components/charts/TreemapChart.vue`：分类对比条段间增加柔和圆角与清晰间隙；网站树图微调圆角、内边距、两行换行截断与悬停描边过渡。
+- **版本与文档**：
+  - 版本更新为 `VERSION` `v2.1`、`Cargo.toml` workspace `2.1.0`、`app/package.json` 与 `app/package-lock.json` `2.1.0`、`app/src-tauri/tauri.conf.json` `2.1.0`、扩展清单 `2.1`。
+  - 同步中英文文案（`app/locales/zh-CN.json`、`app/locales/en.json`，2161 逻辑键平衡）；新增 `docs/plan-v2.1.md`、`docs/screenshot-v2.1.png`，同步更新 `README.md`、`docs/DEVLOG.md`、`KOKATai-重写方案.md`、`scripts/package.ps1`。
+
+### 验证摘要
+
+- `scripts/verify.ps1`：通过；版本 `v2.1 / 2.1.0 / extension 2.1`，locale 2161 逻辑键平衡，`npm run build` 通过（1166 modules），`cargo test --workspace` 416 passed（415 `tai-core` + 1 C# 兼容测试），0 failed，7 ignored；扩展 Node 测试 3 passed，0 failed。
+- 端到端沙箱 CDP（1440×900，亮/暗双主题 + 设置 › 网站统计）：验证原生 SVG 渐变与圆角端点、亮/暗画布与卡片层差、`AppBump` 层级、设置页精确识别 `Microsoft Edge v1.9` 且已过滤非浏览器应用，`errors=[]`。
+- 性能与内存零回退（对比 v2.0）：托盘静默 / `--selfStart` **6.1 MB 工作集 / 4.1 MB 私有（1 进程）**；关闭进托盘 6 秒后宿主 **2.2 MB**；简洁模式 3 次冷启动 CDP 中位数 **625 ms**（v2.0 为 655 ms），宿主工作集 **39.0 MB（37.2 MiB）**，4 卡片 / 0 canvas 保持。
+- 截图 `docs/screenshot-v2.1.png`（1440×900，222,100 B，SHA-256 `57a4db2af48ad135ce58ca434a7ccf726e35847929dc2f0e0852153eb53e55f1`）及暗色/设置页截图均已人工核对。
+
+### 已知限制
+
+- 非标准路径第三方 Chromium 浏览器（如 `ego (lite)`、便携版）需首次成功连上 `127.0.0.1:8908` 写入 `Data/ExtensionBrowsers.json` 后，才能在关闭状态被识别为「已安装 · 未运行」。
+- 磁盘按需扫描限定每浏览器前 16 个 Profile 目录、单文件 ≤ 12 MiB，避免影响设置页响应或内存占用。
+
 ## v2.0 — 2026-12-26
 
 体验重构与性能/内存专项治理版：建立全局单一时间源实现全页与跨页联动，修复选 1 天空白图与新增「昨天」快捷选择，提供一键套用常用分类预设，集中修复 6 项实测界面与统计口径缺陷，并在 Rust 与 WebView2 层落地两级后台内存治理（托盘静默常驻总内存降至 6.4 MB）。保持数据库 schema 兼容与本地优先原则，不新增运行依赖，不引入专注会话/番茄钟。

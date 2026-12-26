@@ -3,6 +3,7 @@
 
 pub mod autostart;
 pub mod backup;
+pub mod browser_ext;
 mod cat_add;
 pub mod cat_io;
 pub mod cleared;

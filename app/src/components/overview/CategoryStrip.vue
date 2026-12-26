@@ -484,10 +484,10 @@ const ariaOf = (r: Row) => `${r.name} ${tot(r.x)} ${word(r)}`;
   flex: 1;
   min-width: 0;
   display: flex;
-  gap: 2px;
+  gap: 2.5px;
   border-radius: 6px;
   overflow: hidden;
-  transition: height 0.15s;
+  transition: height 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .cs-line.u {
   height: 12px;
@@ -498,16 +498,20 @@ const ariaOf = (r: Row) => `${r.name} ${tot(r.x)} ${word(r)}`;
 .cs-bar.thin {
   height: 6px;
   border-radius: 3px;
-  gap: 1px;
+  gap: 1.5px;
 }
 .cs-seg {
   position: relative;
   display: flex;
   align-items: center;
   min-width: 2px;
+  border-radius: 3px;
   overflow: hidden;
   cursor: pointer;
-  transition: opacity 0.12s, background-color 0.12s;
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cs-bar.thin .cs-seg {
+  border-radius: 2px;
 }
 .cs-seg.dim {
   opacity: 0.5;
@@ -552,7 +556,7 @@ const ariaOf = (r: Row) => `${r.name} ${tot(r.x)} ${word(r)}`;
   border-radius: 5px;
   cursor: pointer;
   min-width: 0;
-  transition: opacity 0.12s, background-color 0.12s;
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .cs-row.hot {
   background: color-mix(in oklab, var(--muted) 55%, transparent);

@@ -103,6 +103,15 @@ export interface AppWindows {
   namedSecs: number;
   otherSecs: number;
 }
+export type BrowserExtState = "connected" | "installed" | "notInstalled";
+export interface BrowserExtInfo {
+  process: string;
+  name: string;
+  state: BrowserExtState;
+  connections: number;
+  lastSeen: string | null;
+  extVersion: string | null;
+}
 export interface AppInfo {
   version: string;
   dataDir: string;
@@ -116,6 +125,10 @@ export interface AppInfo {
   extensionDir: string | null;
   /** Bundled extension setup guide next to the executable, when present. */
   extensionGuide: string | null;
+  /** Unique browser process keys currently connected to ws://127.0.0.1:8908. */
+  connectedBrowsers: string[];
+  /** Total active WebSocket extension connections. */
+  connectedCount: number;
 }
 /** What 清空已忽略应用的记录 removes: apps with time + their seconds, sites with time + seconds (#383). */
 export interface IgnoredData { apps: number; appSeconds: number; sites: number; siteSeconds: number; urlRules: boolean }
@@ -713,6 +726,7 @@ export const api = {
   reminderState: (rules: Reminder[]) => call<ReminderState>("reminder_state", { rules }),
   /** `retry`: start the extension server again first when it should run but does not. */
   info: (retry = false) => call<AppInfo>("app_info", { retry }),
+  browserExtensions: () => call<BrowserExtInfo[]>("browser_extensions"),
 
   /** `includeIgnored`: also apps left out of statistics (「统计里不算已忽略的应用」), for the 明细 charts. */
   appUsage: (start: string, end: string, take?: number, skip?: number, includeIgnored?: boolean) =>

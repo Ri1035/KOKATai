@@ -243,21 +243,26 @@ const xLabels = computed(() => {
   });
   return out;
 });
+const gid = `sc${Math.random().toString(36).slice(2, 8)}`;
 const colors = computed(() => {
   const t = tokens();
   const c1 = cssColor("var(--chart-1)");
   const c2 = cssColor("var(--chart-2)");
+  const dark = typeof document !== "undefined" && document.documentElement.classList.contains("dark");
   return {
     c1,
     c2,
     card: t.card,
     grid: t.grid,
     muted: t.muted,
-    shade: alpha(t.fg, 0.04),
-    area1: areaFill(c1, 0.26),
-    area2: areaFill(c2, 0.35),
+    shade: alpha(t.fg, dark ? 0.05 : 0.035),
+    area1: areaFill(c1, dark ? 0.28 : 0.22),
+    area1Top: dark ? 0.28 : 0.22,
+    area1Bot: dark ? 0.03 : 0.02,
+    area2Top: dark ? 0.30 : 0.24,
+    area2Bot: dark ? 0.04 : 0.03,
     web: alpha(c2, 0.9),
-    prev: alpha(t.avg, 0.9),
+    prev: alpha(t.avg, 0.85),
   };
 });
 const dash = GRID_DASH.join(" ");
@@ -330,6 +335,16 @@ function onClick(ev: MouseEvent) {
         @pointerleave="onLeave"
         @click="onClick"
       >
+        <defs>
+          <linearGradient :id="gid + 'a'" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" :stop-color="colors.c1" :stop-opacity="colors.area1Top" />
+            <stop offset="100%" :stop-color="colors.c1" :stop-opacity="colors.area1Bot" />
+          </linearGradient>
+          <linearGradient :id="gid + 'w'" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" :stop-color="colors.c2" :stop-opacity="colors.area2Top" />
+            <stop offset="100%" :stop-color="colors.c2" :stop-opacity="colors.area2Bot" />
+          </linearGradient>
+        </defs>
         <rect
           v-for="b in shadeBands"
           :key="b.key"
@@ -340,7 +355,7 @@ function onClick(ev: MouseEvent) {
           :fill="colors.shade"
         />
         <g v-for="t in geom.ticks" :key="t.v">
-          <line :x1="geom.left" :x2="geom.right" :y1="t.y" :y2="t.y" :stroke="colors.grid" stroke-width="1" :stroke-dasharray="dash" />
+          <line :x1="geom.left" :x2="geom.right" :y1="t.y" :y2="t.y" :stroke="colors.grid" stroke-opacity="0.7" stroke-width="1" :stroke-dasharray="dash" />
           <text :x="geom.left - 6" :y="t.y" text-anchor="end" dominant-baseline="middle" class="sc-tick">{{ t.label }}</text>
         </g>
         <line
@@ -352,9 +367,9 @@ function onClick(ev: MouseEvent) {
           :stroke="colors.muted"
           stroke-width="2"
         />
-        <path v-if="paths.prev" :d="paths.prev" fill="none" :stroke="colors.prev" stroke-width="1.25" :stroke-dasharray="dash" stroke-linejoin="round" />
+        <path v-if="paths.prev" :d="paths.prev" fill="none" :stroke="colors.prev" stroke-width="1.25" :stroke-dasharray="dash" stroke-linecap="round" stroke-linejoin="round" />
         <circle v-for="p in paths.prevSingle" :key="'ps' + p.i" :cx="p.x" :cy="p.y" r="2.5" :fill="colors.prev" />
-        <path v-if="paths.appsArea" :d="paths.appsArea" :fill="colors.area1" />
+        <path v-if="paths.appsArea" :d="paths.appsArea" :fill="`url(#${gid}a)`" />
         <rect
           v-if="!hourly && n === 1 && paths.appsSingle.length === 1"
           :x="paths.appsSingle[0].x - 16"
@@ -362,13 +377,13 @@ function onClick(ev: MouseEvent) {
           width="32"
           :height="Math.max(2, geom.bottom - paths.appsSingle[0].y)"
           rx="4"
-          :fill="colors.area1"
+          :fill="`url(#${gid}a)`"
         />
-        <path v-if="paths.apps" :d="paths.apps" fill="none" :stroke="colors.c1" stroke-width="2" stroke-linejoin="round" />
+        <path v-if="paths.apps" :d="paths.apps" fill="none" :stroke="colors.c1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
         <circle v-for="p in paths.appsSingle" :key="'as' + p.i" :cx="p.x" :cy="p.y" r="3.5" :fill="colors.c1" :stroke="colors.card" stroke-width="1.5" />
         <template v-if="hourly && hasWeb">
-          <path v-if="paths.webArea" :d="paths.webArea" :fill="colors.area2" />
-          <path v-if="paths.web" :d="paths.web" fill="none" :stroke="colors.web" stroke-width="1" stroke-linejoin="round" />
+          <path v-if="paths.webArea" :d="paths.webArea" :fill="`url(#${gid}w)`" />
+          <path v-if="paths.web" :d="paths.web" fill="none" :stroke="colors.web" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" />
         </template>
         <circle v-if="activePoint" :cx="activePoint.x" :cy="activePoint.y" r="4" :fill="colors.c1" :stroke="colors.card" stroke-width="2" />
         <text v-for="l in xLabels" :key="l.i" :x="l.x" :y="geom.bottom + 14" text-anchor="middle" class="sc-tick">{{ l.label }}</text>
@@ -443,6 +458,8 @@ function onClick(ev: MouseEvent) {
   bottom: 0;
   display: grid;
   grid-template-columns: repeat(24, minmax(0, 1fr));
+  border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+  padding-top: 2px;
 }
 .run {
   position: relative;

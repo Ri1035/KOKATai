@@ -14,7 +14,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { langs, t, tn } from "../i18n";
 import T from "../i18n/T";
 import { dateText } from "../i18n/fmt";
-import { api, type AppInfo, type CategoryImport, type CompactResult, type Config, type DataHealth } from "../lib/api";
+import { api, type AppInfo, type BrowserExtInfo, type CategoryImport, type CompactResult, type Config, type DataHealth } from "../lib/api";
 import { state, fail, loadCategories, saveConfig, setLive, SYSTEM_FONT, toast } from "../lib/store";
 import { confirm, copyText } from "../lib/ui";
 import { openLegacyImport } from "../lib/legacy";
@@ -49,6 +49,8 @@ const clone = (c: Config): Config => JSON.parse(JSON.stringify(c));
 const cfg = ref<Config | null>(state.config ? clone(state.config) : null);
 const info = ref<AppInfo | null>(null);
 const infoBusy = ref(false);
+const browsers = ref<BrowserExtInfo[]>([]);
+const browsersLoaded = ref(false);
 
 // ------------------------------------------------------------------ auto-save
 const saving = ref(false);
@@ -108,8 +110,15 @@ watch(
 // ------------------------------------------------------------------ 1.x still starts with Windows
 const oldAutostart = ref(false);
 const oldBusy = ref(false);
+function onWindowFocus() {
+  if (!infoBusy.value) refreshInfo();
+}
 onMounted(async () => {
   oldAutostart.value = await api.legacyAutostart().catch(() => false);
+  window.addEventListener("focus", onWindowFocus);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("focus", onWindowFocus);
 });
 async function stopOldAutostart() {
   oldBusy.value = true;
@@ -124,10 +133,36 @@ async function stopOldAutostart() {
   }
 }
 
+async function refreshBrowsers() {
+  try {
+    browsers.value = await api.browserExtensions();
+  } catch {
+    /* non-fatal: keep previous list */
+  } finally {
+    browsersLoaded.value = true;
+  }
+}
+const installedBrowserNames = computed(() =>
+  browsers.value.filter((b) => b.state === "connected" || b.state === "installed").map((b) => b.name),
+);
+const browsersSummary = computed(() => {
+  if (!browsersLoaded.value) return t("set.ext.browsers.checking");
+  if (!browsers.value.length) return t("set.ext.browsers.empty");
+  const names = installedBrowserNames.value;
+  if (!names.length) return t("set.ext.browsers.noneInstalled");
+  return t("set.ext.browsers.summary", { names: names.join(t("common.listSep")) });
+});
+function formatLastSeen(ts: string): string {
+  const m = ts.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/);
+  if (!m) return ts;
+  return `${m[1]}-${m[2]}-${m[3]}` === ymd(today()) ? m[4] : `${Number(m[2])}/${Number(m[3])} ${m[4]}`;
+}
+
 async function refreshInfo(manual = false) {
   infoBusy.value = true;
   try {
-    info.value = await api.info(manual);
+    const [nextInfo] = await Promise.all([api.info(manual), refreshBrowsers()]);
+    info.value = nextInfo;
     if (manual) toast(t(info.value.webServerRunning ? "set.srv.toastOn" : "set.srv.toastOff"), info.value.webServerRunning ? "info" : "error");
   } catch (e) {
     if (manual) fail(e);
@@ -239,7 +274,11 @@ const indexDetail = computed<Partial<Record<SectionId, { t: string; c?: string; 
       ? { t: t("set.idx.off") }
       : info.value
         ? info.value.webServerRunning
-          ? { t: t("set.srv.on"), c: "var(--success)", dot: true }
+          ? {
+              t: info.value.connectedCount > 0 ? t("set.ext.idxConnected", { n: info.value.connectedBrowsers.length || info.value.connectedCount }) : t("set.srv.on"),
+              c: "var(--success)",
+              dot: true,
+            }
           : info.value.sandbox
             ? { t: t("set.srv.test") }
             : { t: t("set.srv.off"), c: "var(--destructive)", dot: true }
@@ -917,6 +956,24 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
             <template #control>
               <Button size="sm" variant="ghost" icon="refresh" :loading="infoBusy" @click="refreshInfo(true)">{{ t("set.srv.refresh") }}</Button>
             </template>
+          </SettingRow>
+          <SettingRow
+            v-if="cfg.General.IsWebEnabled"
+            icon="globe"
+            :label="t('set.ext.browsers')"
+            :description="browsersSummary"
+            :keywords="t('set.ext.browsers.kw')"
+            :stack="browsers.length > 0"
+          >
+            <div v-if="browsers.length" class="ext-browsers">
+              <div v-for="b in browsers" :key="b.process" class="ext-b" :class="b.state">
+                <span class="ext-b-dot" />
+                <span class="ext-b-name">{{ b.name }}</span>
+                <span v-if="b.extVersion" class="ext-b-ver mono">v{{ b.extVersion }}</span>
+                <span class="ext-b-state">{{ t(`set.ext.state.${b.state}`) }}</span>
+                <span v-if="b.state === 'installed' && b.lastSeen" class="ext-b-seen tnum">{{ t("set.ext.lastSeen", { time: formatLastSeen(b.lastSeen) }) }}</span>
+              </div>
+            </div>
           </SettingRow>
           <SettingRow icon="file" :label="t('set.ext.guide')" :keywords="t('set.ext.guide.kw')" stack>
             <template #description>{{ t('set.ext.guide.d') }}</template>
@@ -1621,6 +1678,70 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.ext-browsers {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ext-b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-base);
+  line-height: var(--lh-snug);
+  color: var(--foreground);
+}
+.ext-b-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--muted-foreground);
+}
+.ext-b.connected .ext-b-dot {
+  background: var(--success);
+}
+.ext-b.notInstalled .ext-b-dot {
+  background: transparent;
+  border: 1.5px solid var(--subtle-foreground);
+  box-sizing: border-box;
+}
+.ext-b.notInstalled .ext-b-name {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+.ext-b-name {
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ext-b-ver {
+  font-size: var(--fs-xs);
+  color: var(--muted-foreground);
+  flex: none;
+}
+.ext-b-state {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.ext-b.connected .ext-b-state {
+  color: var(--success);
+  font-weight: var(--fw-medium);
+}
+.ext-b.notInstalled .ext-b-state {
+  color: var(--subtle-foreground);
+}
+.ext-b-seen {
+  font-size: var(--fs-xs);
+  color: var(--subtle-foreground);
+  white-space: nowrap;
 }
 
 /* ---------------------------------------------------------------- responsive */

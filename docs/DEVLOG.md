@@ -2,6 +2,61 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v2.1 — 2026-12-26
+
+### 目标
+
+- 补齐多浏览器用户的核心需求：在「设置 › 网站统计」明确显示「扩展已安装在 xx」、实时在线连接、扩展版本号与未安装扩展的本机 Chromium 浏览器。
+- 在不增加复杂度、不新增依赖、不涨内存的前提下，对亮/暗双主题表面层次与核心图表做 5 项精细视觉抛光。
+- 完成全面审查修复、本机卸载重装验证，并将 `v2.1` 代码、标签与 6 项 Release 资产同步推送至 GitHub 与 Gitee。
+
+### 实现
+
+- **Rust 核心与桌面壳**：
+  - 新增 `crates/tai-core/src/browser_ext.rs`：实现三层检测（实时 WS 连接 + `Data/ExtensionBrowsers.json` 持久化记忆 + 按需扫描 Chromium `Preferences` / `Secure Preferences` 与系统已注册 Chromium 浏览器）；支持读取解包扩展 `service_worker_registration_info.version`，过滤 `Doubao` / `ima.copilot` 等非浏览器 `StartMenuInternet` 应用，解析应用表友好名；补充 3 项单元测试。
+  - `crates/tai-core/src/webserver.rs`：`Client` 记录 `browser`，连接时写 `record_seen`，新增 `connected_browsers()`。
+  - `app/src-tauri/src/commands.rs` & `app/src-tauri/src/lib.rs`：`AppInfo` 新增 `connected_browsers`、`connected_count`；新增后台异步命令 `browser_extensions`（`spawn_blocking`）。
+- **前端界面与 5 项视觉美化**：
+  - `app/src/lib/api.ts` & `app/src/pages/Settings.vue`：接入 `browserExtensions()`，在 `#s-web` 增加「浏览器扩展状态」行与侧栏实时连接数，增加 `window.focus` 自动刷新，同步 11 对中英文文案（2161 逻辑键）。
+  - `app/src/style.css` & `app/src/components/TopBar.vue`：浅色画布 `#f4f4f6`、深色卡片 `#111114` 层差与克制微阴影、顶栏表面分隔、平滑缓动曲线 `cubic-bezier(0.22, 1, 0.36, 1)`，`.ext-b-dot` 加入 squircle 圆形豁免清单。
+  - `app/src/components/overview/ScreenChart.vue`：原生 SVG `<linearGradient>` 垂直渐隐、圆角折线端点、柔和网格线、每小时应用图标条顶基线。
+  - `app/src/components/overview/AppBump.vue`：默认 Top 3 饱满 / 4+ 柔和降噪，悬停高亮加粗（`2.5px`）其余淡出至 20%。
+  - `app/src/components/overview/CategoryStrip.vue` & `app/src/components/charts/TreemapChart.vue`：分类分段圆角条与清晰间距；网站树图圆角、内边距、两行换行截断与悬停描边过渡。
+
+### 构建、测试与审查修复
+
+- 初轮 CDP 实测与代码 diff 审查发现并修复 3 项细节：(1) 过滤 `StartMenuInternet` 非浏览器桌面应用（`Doubao` / `ima.copilot`）；(2) 兼容 Edge/Chrome 解包扩展的 `service_worker_registration_info.version` 字段（实测正确显示 `v1.9`）；(3) 未检测到扩展改用克制的空心灰点与柔和次级文案，并补充 `window.focus` 自动刷新。
+- 复测 `scripts\verify.ps1`：`ALL CHECKS PASSED`；版本 `v2.1 / 2.1.0 / extension 2.1`；locale 2161 逻辑键平衡；`npm run build` 通过（1166 modules，1.79s）；`cargo test --workspace` 416 passed（415 `tai-core` + 1 C# 兼容），0 failed，7 ignored；扩展 Node 测试 3 passed，0 failed。
+- `npm run tauri -- build --bundles nsis`：通过（5m45s）；`target\release\kokatai.exe` 22,719,488 B（SHA-256 `fdce1c3c80650a2b44c4c99122fda1033e2bcaee4d3852745ed5d3151fff80a8`），`KOKATai_2.1.0_x64-setup.exe` 7,089,439 B（6.76 MiB，SHA-256 `a56facdbb9926cd156f526c0f23ba708a9ee03f3b05e378c8c9fbcb3e0020ddd`）。
+
+### 运行时、截图与内存验证
+
+- 沙箱 CDP 实测（1440×900）：亮/暗双主题画布与卡片层差（`rgb(244,244,246)` vs `rgb(255,255,255)`、`rgb(9,9,11)` vs `rgb(17,17,20)`）、ScreenChart 2 组 SVG 渐变与 `round` 端点、AppBump 默认层级 `[1,1,1,0.72,...]`、设置 › 网站统计准确识别 `Microsoft Edge v1.9` 且已剔除非浏览器应用，全程 `errors=[]`。
+- 截图 `docs\screenshot-v2.1.png`（1440×900，222,100 B，SHA-256 `57a4db2af48ad135ce58ca434a7ccf726e35847929dc2f0e0852153eb53e55f1`）、暗色概览图与设置页截图均已人工核对。
+- 性能与内存回归（对比 v2.0）：
+
+| 指标 | v2.0 | v2.1 |
+| --- | --- | --- |
+| 托盘静默 / `--selfStart` 进程树 | 6.4 MB WS / 4.3 MB Priv（1 进程） | 6.1 MB WS / 4.1 MB Priv（1 进程） |
+| 窗口关闭进托盘 6 秒后 | 宿主 2.2 MB；进程树 347.3 MB WS / 333.0 MB Priv | 宿主 2.2 MB；进程树 346.2 MB WS / 266.8 MB Priv |
+| 简洁模式冷启动 CDP 中位数（3 次） | 655 ms | 625 ms（625 / 647 / 595 ms） |
+| 简洁模式宿主工作集（3 次中位数） | 39,055,360 B | 39,043,072 B |
+| 简洁模式首屏 JS / CSS | 671,467 B / 91,448 B | 673,167 B / 91,944 B |
+| 简洁模式 DOM / JS 堆 / 卡片 / canvas | 409 / 12,521,509 B / 4 / 0 | 395 / 12,519,688 B / 4 / 0 |
+
+### 打包、卸载重装与双端发布验证
+
+- `scripts\package.ps1 -SkipBuild` 产出三类分发包并自动通过 `scripts\verify.ps1 -Artifacts -SkipBuild -SkipTests`（`ALL CHECKS PASSED`）：
+  - `dist\KOKATai-v2.1-windows-x64-setup.exe`（7,089,439 B，SHA-256 `a56facdbb9926cd156f526c0f23ba708a9ee03f3b05e378c8c9fbcb3e0020ddd`）
+  - `dist\KOKATai-v2.1-windows-x64.zip`（便携 ZIP，28 文件，内置 exe 与构建输出一致；最终校验值见 `.sha256`）
+  - `dist\KOKATai-extension-v2.1.zip`（独立扩展包，清单版本 `2.1`；最终校验值见 `.sha256`）
+- 本机卸载 v2.0 + 重装 v2.1 实测：
+  - 卸载前备份 `data.db`（5,103,616 B，SHA-256 `c172be58213cca7cd003a7f31e55dd63920b5a03bffddfb0d4b9a9f2031df353`）与 `AppConfig.json`（SHA-256 `594b62824691db1db0b4d8d2ce97bc90858dadfd7374a1fcfe75a8127b74ce6b`）。
+  - 执行 v2.0 卸载程序 `/S`（未传 `/DELETEAPPDATA`）：程序目录与自启项 cleanly 移除，`data.db` 与 `AppConfig.json` 哈希双双 100% 保持不变（同时验证了 v2.0 `create: false` 已消除旧版 `--quit` 改写窗口最大化状态的问题）。
+  - 静默安装 `dist\KOKATai-v2.1-windows-x64-setup.exe /S`：退出码 0；安装目录 `%LOCALAPPDATA%\Programs\KOKATai`，exe 22,719,488 B、`ProductVersion 2.1.0`（SHA-256 `262b00b41ead7bf66428c9d557f46edcbbe35df3fd685ff292f61505e87182b2`），扩展清单 `2.1`，`data.db` 与 `AppConfig.json` 100% 保留。
+  - 启动安装版（PID 27888，活跃宿主工作集 38.4 MB）：日志确认 `KOKATai 2.1.0 starting`、既有 4.9 MB 库 `opened in 4 ms`（无新表/新列）、`tracker started`、WebSocket 仅监听 `127.0.0.1:8908`、自启项登记为安装路径 `--selfStart`；2 秒内 `ego` 与 `msedge` 两个浏览器扩展同时重连，并自动写入 `%LOCALAPPDATA%\KOKATai\Data\ExtensionBrowsers.json`。
+- 发布：v2.0 与 v2.1 均已同步推送分支、标签与 6 项 Release 资产至 GitHub 与 Gitee。
+
 ## v2.0 — 2026-12-26
 
 ### 目标

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::Serialize;
 use serde_json::json;
+use tai_core::browser_ext::{self, BrowserExtInfo};
 use tai_core::cat_io::{self, CategoryFile, CategoryImport, FileError};
 use tai_core::config::{Config, Live, LivePatch, Reminder, ReminderKind};
 use tai_core::filter::{can_record_title, process_key, url_entry};
@@ -139,6 +140,10 @@ pub struct AppInfo {
     extension_dir: Option<String>,
     /// Bundled extension setup guide next to the executable, when present.
     extension_guide: Option<String>,
+    /// Unique browser process keys currently connected to ws://127.0.0.1:8908.
+    connected_browsers: Vec<String>,
+    /// Total active WebSocket extension connections (including unidentified peers if any).
+    connected_count: usize,
 }
 
 fn extension_assets() -> (Option<String>, Option<String>) {
@@ -162,15 +167,59 @@ pub fn app_info(app: AppHandle, st: State<AppState>, retry: Option<bool>) -> App
         crate::apply_web_server(&app, true);
     }
     let (extension_dir, extension_guide) = extension_assets();
+    let (web_server_running, connected_browsers, connected_count) = {
+        let guard = st.web.lock();
+        match guard.as_ref() {
+            Some(ws) => {
+                let mut uniq = ws.connected_browsers();
+                uniq.sort();
+                uniq.dedup();
+                (true, uniq, ws.client_count())
+            }
+            None => (false, Vec::new(), 0),
+        }
+    };
     AppInfo {
         version: app.package_info().version.to_string(),
         data_dir: st.shared.data_dir.display().to_string(),
-        web_server_running: st.web.lock().is_some(),
+        web_server_running,
         web_error: st.web_error.lock().map(crate::WebError::code),
         sandbox: crate::is_sandbox(),
         extension_dir,
         extension_guide,
+        connected_browsers,
+        connected_count,
     }
+}
+
+/// On-demand scan of connected, previously seen, and locally installed Chromium browsers for Settings › 网站统计.
+#[tauri::command]
+pub async fn browser_extensions(app: AppHandle) -> R<Vec<BrowserExtInfo>> {
+    let job = tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        let data_dir = st.shared.data_dir.clone();
+        let db = st.shared.db.clone();
+        let connected = st.web.lock().as_ref().map(|w| w.connected_browsers()).unwrap_or_default();
+        let mut app_names = std::collections::HashMap::new();
+        if let Ok(apps) = db.all_apps() {
+            for a in apps {
+                let key = process_key(&a.name);
+                if key.is_empty() {
+                    continue;
+                }
+                let display = if !a.alias.trim().is_empty() {
+                    a.alias.trim().to_string()
+                } else if !a.description.trim().is_empty() {
+                    a.description.trim().to_string()
+                } else {
+                    a.name.trim().to_string()
+                };
+                app_names.entry(key).or_insert(display);
+            }
+        }
+        browser_ext::detect_browser_extensions(&data_dir, &connected, &app_names)
+    });
+    job.await.map_err(e("browser_extensions"))
 }
 
 // ------------------------------------------------------------------ apps

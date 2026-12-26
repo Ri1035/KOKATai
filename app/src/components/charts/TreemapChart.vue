@@ -352,17 +352,18 @@ function onLeave() {
   position: absolute;
   box-sizing: border-box;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: 5px;
   background: var(--f);
   /* faint hairline so pale tiles keep their shape on the card (no accent edge: owner "别加粗左侧") */
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 7%, transparent);
   cursor: pointer;
   transition:
-    left 300ms cubic-bezier(0.33, 1, 0.68, 1),
-    top 300ms cubic-bezier(0.33, 1, 0.68, 1),
-    width 300ms cubic-bezier(0.33, 1, 0.68, 1),
-    height 300ms cubic-bezier(0.33, 1, 0.68, 1),
-    background-color 150ms;
+    left 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .tile.on {
   background: var(--fh);
@@ -374,9 +375,9 @@ function onLeave() {
 }
 .lab {
   position: absolute;
-  left: 6px;
-  right: 5px;
-  top: 5px;
+  left: 7px;
+  right: 6px;
+  top: 6px;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -401,9 +402,13 @@ function onLeave() {
 }
 .nm.wrap {
   margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   white-space: normal;
   overflow-wrap: break-word;
-  line-height: 16px;
+  line-height: 15px;
 }
 .tv {
   font-size: 10.5px;

@@ -65,8 +65,10 @@ onBeforeUnmount(hideTip);
   height: 44px;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
   padding: 10px 12px 0;
+  min-width: 0;
+  overflow: hidden;
 }
 .cc-t {
   flex: 1;
@@ -94,7 +96,7 @@ h3 {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
 }
 .cc-b {
   flex: 1;

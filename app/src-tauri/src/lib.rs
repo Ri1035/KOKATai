@@ -114,6 +114,13 @@ const VISIBLE_EVENT: &str = "tai://visible";
 
 /// What the page was told last; a new one starts shown.
 static PAGE_SHOWN: AtomicBool = AtomicBool::new(true);
+/// Set when the user explicitly requests exit (tray 退出, Settings 退出, or `--quit`) so startup offline-gap
+/// estimation does not count a manual app exit without a system reboot as PC shutdown time.
+static MANUAL_QUIT: AtomicBool = AtomicBool::new(false);
+
+pub fn mark_manual_quit() {
+    MANUAL_QUIT.store(true, Ordering::Relaxed);
+}
 
 /// Tell the page whether the window can be seen, and stop drawing it while it cannot: WebView2 does not notice that its
 /// window was hidden or minimized and would keep rendering (#335).
@@ -431,7 +438,11 @@ fn percent_decode(s: &str) -> String {
 pub fn run() {
     let root = root_dir();
     diagnostics::init_log(&root);
-    log::info!("KOKATai {} starting, root {}", env!("CARGO_PKG_VERSION"), root.display());
+    log::info!(
+        "KOKATai {} starting, root {}",
+        tai_core::display_version(env!("CARGO_PKG_VERSION")),
+        root.display()
+    );
     diagnostics::enable_crash_restart();
     notify::init();
 
@@ -465,6 +476,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if args.iter().any(|arg| arg.as_str() == QUIT_ARG) {
                 log::info!("quit requested by a second instance");
+                mark_manual_quit();
                 app.exit(0);
             } else {
                 show_main_window(app);
@@ -526,6 +538,17 @@ pub fn run() {
             if let Err(e) = shared.db.ensure_segment(chrono::Local::now().date_naive(), false) {
                 log::error!("record sources: {e:#}");
             }
+            let now = chrono::Local::now().naive_local();
+            #[cfg(windows)]
+            let boot_time = Some(now - chrono::Duration::milliseconds(tai_core::win::tick_millis() as i64));
+            #[cfg(not(windows))]
+            let boot_time = None;
+            if let Err(e) = shared.db.record_startup_offline_gap(now, boot_time) {
+                log::warn!("startup offline gap: {e:#}");
+            }
+            if let Err(e) = tai_core::cat_io::migrate_starter_v22(&shared.db) {
+                log::warn!("starter v2.2 migration: {e:#}");
+            }
             *app.state::<AppState>().tracker.lock() = Some(Tracker::start(shared.clone()));
             apply_web_server(&handle, cfg.general.is_web_enabled && !is_sandbox());
 
@@ -579,7 +602,10 @@ pub fn run() {
                             }
                         });
                     }
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        mark_manual_quit();
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, ev| {
@@ -654,6 +680,7 @@ pub fn run() {
             commands::app_usage,
             commands::app_usage_in_hour,
             commands::app_summary,
+            commands::time_breakdown,
             commands::app_series,
             commands::category_series,
             commands::category_totals,
@@ -808,6 +835,14 @@ pub fn run() {
             if let Some(mut t) = st.tracker.lock().take() {
                 t.stop();
             }
+            let now_str = tai_core::db::fmt_dt(chrono::Local::now().naive_local());
+            #[cfg(windows)]
+            let shutting_down = tai_core::win::shutting_down();
+            #[cfg(not(windows))]
+            let shutting_down = false;
+            let exit_kind = if MANUAL_QUIT.load(Ordering::Relaxed) && !shutting_down { "manual" } else { "shutdown" };
+            let _ = st.shared.db.meta_set("heartbeat_at", &now_str);
+            let _ = st.shared.db.meta_set("exit_kind", exit_kind);
             st.shared.drop_waiting();
             st.shared.db.optimize();
             diag::mark_stopped(&st.shared.data_dir);

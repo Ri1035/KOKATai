@@ -2,6 +2,25 @@
 
 记录每个版本的关键实现、验证命令与结果，方便回溯。
 
+## v2.2 — 2026-12-26
+
+### 目标
+
+- 升级为「窗口开启总时间 = 活跃时间 + 静止时间」三时统计模型，并单独记录锁屏、休眠/睡眠与关机/离线三类离屏时长；主界面保持简洁默认展示总时间，点击概览总时长弹出居中构成弹窗。
+- 优化后台采集性能：用 `Condvar` 替代 100ms 忙等轮询，静止 / 锁屏 / 暂停自动 3 秒低频退避并短路多余 Win32 查询。
+- 精简默认分类至 5 类并增强规则库（`*.domain.com` 子域通配 + 应用 `Description` 匹配 + 一次性 v2.2 升级迁移）。
+- 重构分类页与设置页体验：移除分类页左下未分类占位卡片、修复窄窗右侧裁切；设置页改为点击切换独立单页并新增专属「未分类」管理页，外观默认浅色；统一全部提示弹窗为顶部居中圆角胶囊；统一用户可见版本号为两位 `v2.2`。
+- 美化 `README.md`（脱敏亮/暗截图、折叠块、架构图、性能对比表），完成打包校验、本机升级重装与 GitHub / Gitee 双端发布。
+
+### 实现与验证
+
+- **Rust 核心与 Tauri 壳**：完成 `db.rs`（3 张新表 `WITHOUT ROWID`）、`store.rs`、`pending.rs`、`ledger.rs`、`session.rs`、`config.rs`、`win.rs`、`tracker.rs`、`rules.rs`、`cat_io.rs`、`lib.rs`、`commands.rs`、`diagnostics.rs`、`update.rs` 全部改动，新增三时构成、开机离屏推算、5 类模板整合与一次性迁移、两位版本格式化等单元测试，编译零警告。
+- **前端界面**：新增 `TimeBreakdownModal.vue`、`UncategorizedManager.vue`，改造 `Overlay.vue`、`Overview.vue`、`AppDetail.vue`、`IdentityCard.vue`、`Categories.vue`、`CatLedger.vue`、`CatCard.vue`、`CatDayHeat.vue`、`CatShareTrend.vue`、`Settings.vue`、`SettingSection.vue`、`store.ts`、`ThemeToggle.vue` 与中英文词条（2191 逻辑键）。
+- **测试与校验**：`scripts\verify.ps1` 全量通过（版本 `v2.2 / 2.2.0 / extension 2.2`，locale 2191 逻辑键平衡，`npm run build` 1169 modules，`cargo test --workspace` 420 passed / 0 failed / 7 ignored，扩展 Node 测试 3 passed）。
+- **脱敏沙箱 CDP 视觉与性能验收**：
+  - 使用 100% 合成数据沙箱（`%TEMP%\kokatai-v22-demo`）截取 `docs/screenshot-v2.2.png`（浅色）与 `docs/screenshot-v2.2-dark.png`（深色）及 6 张交互核查图，逐张确认浅色默认、时间构成弹窗、应用详情页活跃/静止行、1024px 窄窗分类页零裁切、设置页独立单页与跨页搜索、未分类页与顶部居中圆角胶囊提示（`top: 54px, centerOffsetPx: 0, borderRadius: 999px`）、全程 `v2.2` 且 `errors=[]`。
+  - 托盘静默 `--selfStart` 实测工作集 **6.85 MB**、私有内存 **4.05 MB**（单进程），且无窗口状态 `kokatai.exe --quit` 正常退出（ExitCode 0）；完整模式 8 卡冷启动 3 次 CDP 中位数 **631 ms**。
+
 ## v2.1 — 2026-12-26
 
 ### 目标

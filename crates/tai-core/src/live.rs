@@ -167,7 +167,7 @@ mod tests {
             let foreground = app.map(|p| Observed { process: p.into(), exe_path: String::new(), trackable: true, title: None });
             let idle_ms = (now - self.input).num_milliseconds() as u64;
             let segs = self.engine.tick(&Observation { now, foreground, idle_ms, locked: false, audio_playing: false, sleep_watch: true, paused: false, fullscreen: false });
-            commit(&self.shared, &mut self.runs, now, Ticked::of(&mut self.engine, segs));
+            commit(&self.shared, &mut self.runs, now, Ticked::of(&mut self.engine, segs, Vec::new()));
         }
 
         /// Ticks up to and with `to`, with input all the time.
@@ -255,12 +255,17 @@ mod tests {
     #[test]
     fn away_and_sleep() {
         let mut s = Sim::start("10:00:00");
+        s.engine.set_away_ms(5 * 60_000);
         s.until("10:05:12", Some("a"));
         s.still("10:10:11", Some("a"));
         assert_eq!(s.time().0, 611);
         s.still("10:10:12", Some("a"));
         assert_eq!(s.view(), StripView::Word(State::Away));
-        assert_eq!(s.shared.db.total_seconds(at("00:00:00").date(), at("00:00:00").date()).unwrap(), 312);
+        let day = at("00:00:00").date();
+        let bd = s.shared.db.time_breakdown(day, day, None).unwrap();
+        assert_eq!(bd.active_seconds, 312);
+        assert_eq!(bd.still_seconds, 300);
+        assert_eq!(bd.total_seconds, 612);
 
         let mut s = Sim::start("10:00:00");
         s.until("10:05:12", Some("a"));

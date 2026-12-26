@@ -9,7 +9,7 @@
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { t } from "../i18n";
-import { api, dataGen, type UncHint } from "../lib/api";
+import { api, dataGen } from "../lib/api";
 import {
   catInfos,
   catOfId,
@@ -30,7 +30,6 @@ import {
   type ShareMonth,
 } from "../lib/categories";
 import { catalogRange } from "../lib/catalog";
-import { appMenu, siteMenu } from "../lib/actions";
 import { hideTip } from "../lib/charts";
 import { fail, loadCategories, state, toast, toastUndo } from "../lib/store";
 import { confirmDeleteCategory } from "../lib/deleteCategory";
@@ -41,13 +40,12 @@ import CategoryEditor from "../components/CategoryEditor.vue";
 import PeriodNav from "../components/PeriodNav.vue";
 import { Skeleton } from "../components/ui";
 import CatLedger from "../components/categories/CatLedger.vue";
-import CatUncCard from "../components/categories/CatUncCard.vue";
 import CatMekko, { type MekkoFallback } from "../components/categories/CatMekko.vue";
 import CatShareTrend from "../components/categories/CatShareTrend.vue";
 import CatEvents from "../components/categories/CatEvents.vue";
 import CatDayHeat from "../components/categories/CatDayHeat.vue";
 import type { DragMembers } from "../components/categories/draw";
-import { GAP, ledgerFit, mainGeom } from "../components/categories/layout";
+import { ledgerFit, mainGeom } from "../components/categories/layout";
 import { useWindowWidth } from "../components/apps/useWindowWidth";
 import { useSize } from "../components/overview/useSize";
 
@@ -93,7 +91,6 @@ const W = computed(() => catWords(sel.value));
 
 // ------------------------------------------------------------------ data
 const page = shallowRef<CatPage | null>(null);
-const hints = shallowRef<UncHint[] | null>(null);
 const months = shallowRef<ShareMonth[] | null>(null);
 const fallback = shallowRef<MekkoFallback | null>(null);
 const busy = ref(false);
@@ -102,7 +99,7 @@ let seq = 0;
 let lastLoad = 0;
 /** The page was read while its period was still running. */
 let loadedLive = false;
-async function load(withHints = true) {
+async function load() {
   const my = ++seq;
   lastLoad = Date.now();
   busy.value = true;
@@ -112,15 +109,13 @@ async function load(withHints = true) {
     if (!state.categories.length && !state.webCategories.length) await loadCategories();
     const pP = loadCatPage(k, s);
     const mP = loadShareMonths(k, s);
-    const hP = withHints || !hints.value ? api.uncategorizedHints(k, ymd(new Date())) : Promise.resolve(hints.value);
     const p = await pP;
     if (my !== seq) return;
     page.value = p;
     loadedLive = p.range.live;
-    const [m, h] = await Promise.all([mP, hP]);
+    const m = await mP;
     if (my !== seq) return;
     months.value = m;
-    hints.value = h;
     // 数据太少 (§4): the last 30 days for the mekko's right side
     if (isLowData(s, p.period)) {
       const r = fallbackRange(p.range);
@@ -144,8 +139,7 @@ async function recordedDays(k: CatalogKind, s: string, e: string): Promise<numbe
 }
 watch([kind, sel], () => {
   hideTip();
-  hints.value = null;
-  void load(true);
+  void load();
 });
 // tracker minute: reload only a live period (once more after it has ended), at most once a minute (like AppDetail);
 // the heat follows it
@@ -154,13 +148,13 @@ watch(
   () => {
     if (!(catalogRange(sel.value).live || loadedLive) || Date.now() - lastLoad < 60_000) return;
     heatTick.value++;
-    void load(false);
+    void load();
   },
 );
 // 「统计里不算已忽略的应用」 or the ignore list changed: the totals change
 watch(
   () => JSON.stringify([state.config?.General.HideIgnoredInStats, state.config?.Behavior.IgnoreProcessList]),
-  () => void load(false),
+  () => void load(),
 );
 // Records deleted or moved by something that does not reload this page itself (撤销 clicked after coming back here)
 watch(dataGen, () => {
@@ -168,10 +162,10 @@ watch(dataGen, () => {
   setTimeout(() => {
     if (n !== seq) return;
     heatTick.value++;
-    void load(true);
+    void load();
   }, 200);
 });
-onMounted(() => void load(true));
+onMounted(() => void load());
 
 // ------------------------------------------------------------------ layout
 const root = ref<HTMLElement>();
@@ -182,15 +176,6 @@ const geom = computed(() => mainGeom(pw.value, ph.value, narrow.value));
 const usedCats = computed(() => (page.value?.rows ?? []).filter((r) => r.id !== 0 && r.period > 0).length);
 const idleCats = computed(() => (page.value?.rows ?? []).filter((r) => r.id !== 0 && r.period <= 0).length);
 const fit = computed(() => ledgerFit(geom.value, usedCats.value, idleCats.value));
-/** right 2 × 2: columns a | b | c with mek = a + b, trd = c, events = a, heat = b + c (16 §1) */
-const gridStyle = computed(() => {
-  const g = geom.value;
-  const b = Math.max(0, g.C1 - g.S1 - GAP);
-  return {
-    gridTemplateColumns: `${g.S1}px ${b}px minmax(0, 1fr)`,
-    gridTemplateRows: `${g.R1}px minmax(0, 1fr)`,
-  };
-});
 const counts = computed(() => ({ app: state.categories.length, site: state.webCategories.length }));
 
 // ------------------------------------------------------------------ navigation
@@ -211,20 +196,7 @@ function openDay(day: string) {
   hideTip();
   router.push({ path: "/apps", query: { p: "day", d: day, tab: kind.value === "app" ? "apps" : "sites" } });
 }
-async function itemMenu(p: { ev: MouseEvent; id: number }) {
-  const it = page.value?.items.find((i) => i.id === p.id);
-  const h = hints.value?.find((x) => x.id === p.id);
-  if (kind.value === "app") {
-    const a = it?.app ?? h?.app;
-    if (a) await appMenu(p.ev, a, router, () => void load(true));
-  } else {
-    const s = it?.site ?? h?.site;
-    if (s) await siteMenu(p.ev, s, router, () => void load(true));
-  }
-}
-
 // ------------------------------------------------------------------ moves (+ undo)
-const uncBox = ref<HTMLElement>();
 function rawCat(id: number): number {
   return page.value?.items.find((i) => i.id === id)?.categoryId ?? 0;
 }
@@ -236,19 +208,14 @@ async function move(ids: number[], to: number, label: string) {
   const name = target ? (catInfos(k).find((c) => c.id === target)?.name ?? "") : t("cat.uncategorized");
   try {
     const rec = await moveTo(k, ids, target, rawCat);
-    const b = uncBox.value?.getBoundingClientRect();
-    toastUndo(
-      t("cats.moved", { name: label, cat: name }),
-      async () => {
-        await undoMove(k, rec);
-        toast(t("common.undone"));
-        heatTick.value++;
-        await load(true);
-      },
-      b ? { left: b.left, bottom: b.bottom, width: b.width } : undefined,
-    );
+    toastUndo(t("cats.moved", { name: label, cat: name }), async () => {
+      await undoMove(k, rec);
+      toast(t("common.undone"));
+      heatTick.value++;
+      await load();
+    });
     heatTick.value++;
-    await load(true);
+    await load();
   } catch (e) {
     fail(e);
   }
@@ -270,7 +237,7 @@ async function onEditorClose(saved: boolean) {
     await loadCategories();
     // 现在归类 may have moved some
     heatTick.value++;
-    await load(true);
+    await load();
   }
 }
 async function removeCat(id: number) {
@@ -283,17 +250,22 @@ async function removeCat(id: number) {
     else await api.deleteWebCategory(id);
     await loadCategories();
     toast(t("cats.deleted", { name }));
-    await load(true);
+    await load();
   } catch (e) {
     fail(e);
   }
 }
 
 async function applyStarter() {
-  if (await runStarterCategories()) {
+  if (await runStarterCategories(false)) {
     heatTick.value++;
-    await load(true);
+    await load();
   }
+}
+
+function openUncSettings() {
+  hideTip();
+  router.push({ path: "/settings", hash: "#uncategorized" });
 }
 
 // ------------------------------------------------------------------ top bar
@@ -311,65 +283,56 @@ const tbTitle = computed(() => t("cats.title", { period: W.value.tag }));
 
     <div v-if="pw > 0" class="cg" :class="{ narrow }">
       <div class="lcol" :style="{ width: geom.WL + 'px' }">
-      <div class="cell led" :style="{ height: fit.LH + 'px' }">
-        <CatLedger
-          v-if="page"
-          v-model:kind="kind"
-          :sel="sel"
-          :page="page"
-          :fit="fit"
-          :narrow="narrow"
-          :counts="counts"
-          @open="openCat"
-          @create="editing = { id: null }"
-          @starter="applyStarter"
-          @edit="editing = { id: $event }"
-          @remove="removeCat"
-          @drop="onDrop"
-        />
-        <Skeleton v-else class="sk" :radius="8" />
+        <div class="cell led">
+          <CatLedger
+            v-if="page"
+            v-model:kind="kind"
+            :sel="sel"
+            :page="page"
+            :fit="fit"
+            :narrow="narrow"
+            :counts="counts"
+            @open="openCat"
+            @open-unc="openUncSettings"
+            @create="editing = { id: null }"
+            @starter="applyStarter"
+            @edit="editing = { id: $event }"
+            @remove="removeCat"
+            @drop="onDrop"
+          />
+          <Skeleton v-else class="sk" :radius="8" />
+        </div>
       </div>
-      <div ref="uncBox" class="cell unc">
-        <CatUncCard
-          v-if="page"
-          :kind="page.kind"
-          :sel="sel"
-          :page="page"
-          :hints="hints"
-          :narrow="narrow"
-          @move="move($event.ids, $event.to, $event.label)"
-          @open="openItem"
-          @item-menu="itemMenu"
-        />
-        <Skeleton v-else class="sk" :radius="8" />
+      <div class="rgrid">
+        <div class="rrow rtop">
+          <div class="cell mek">
+            <CatMekko
+              v-if="page"
+              :kind="page.kind"
+              :sel="sel"
+              :page="page"
+              :fallback="fallback"
+              :low="isLowData(sel, page.period)"
+              @open-cat="openCat"
+              @open-item="openItem"
+            />
+            <Skeleton v-else class="sk" :radius="8" />
+          </div>
+          <div class="cell trd">
+            <CatShareTrend v-if="page" :kind="page.kind" :sel="sel" :months="months" :page="page" @open-cat="openCat" @open-item="openItem" />
+            <Skeleton v-else class="sk" :radius="8" />
+          </div>
+        </div>
+        <div class="rrow rbot">
+          <div class="cell evt">
+            <CatEvents v-if="page" :kind="page.kind" :page="page" @open-cat="openCat" @open-item="openItemMonth" />
+            <Skeleton v-else class="sk" :radius="8" />
+          </div>
+          <div class="cell hm">
+            <CatDayHeat :kind="kind" :sel="sel" :tick="heatTick" @open-cat="openCat" @open-day="openDay" />
+          </div>
+        </div>
       </div>
-      </div>
-      <div class="rgrid" :style="gridStyle">
-      <div class="cell mek">
-        <CatMekko
-          v-if="page"
-          :kind="page.kind"
-          :sel="sel"
-          :page="page"
-          :fallback="fallback"
-          :low="isLowData(sel, page.period)"
-          @open-cat="openCat"
-          @open-item="openItem"
-        />
-        <Skeleton v-else class="sk" :radius="8" />
-      </div>
-      <div class="cell trd">
-        <CatShareTrend v-if="page" :kind="page.kind" :sel="sel" :months="months" :page="page" @open-cat="openCat" @open-item="openItem" />
-        <Skeleton v-else class="sk" :radius="8" />
-      </div>
-      <div class="cell evt">
-        <CatEvents v-if="page" :kind="page.kind" :page="page" @open-cat="openCat" @open-item="openItemMonth" />
-        <Skeleton v-else class="sk" :radius="8" />
-      </div>
-      <div class="cell hm">
-        <CatDayHeat :kind="kind" :sel="sel" :tick="heatTick" @open-cat="openCat" @open-day="openDay" />
-      </div>
-    </div>
     </div>
     <CategoryEditor v-if="editing" :kind="kind === 'app' ? 'app' : 'web'" :value="editValue" @close="onEditorClose" />
   </div>
@@ -396,31 +359,36 @@ const tbTitle = computed(() => t("cats.title", { period: W.value.tag }));
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 .cell.led {
-  flex: none;
-}
-.cell.unc {
   flex: 1;
 }
 .rgrid {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rrow {
+  min-width: 0;
+  min-height: 0;
   display: grid;
   gap: 8px;
-  grid-template-areas:
-    "mek mek trd"
-    "evt hm hm";
+}
+.rtop {
+  flex: 51 1 0;
+  grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+}
+.rbot {
+  flex: 49 1 0;
+  grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
 }
 .cell {
   min-width: 0;
   min-height: 0;
 }
-.cell.mek { grid-area: mek; }
-.cell.trd { grid-area: trd; }
-.cell.evt { grid-area: evt; }
-.cell.hm { grid-area: hm; }
 .sk {
   width: 100%;
   height: 100%;

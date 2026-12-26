@@ -70,6 +70,10 @@ CREATE TABLE IF NOT EXISTS "ImportSourceModels" ([ID] INTEGER PRIMARY KEY,[Key] 
 CREATE TABLE IF NOT EXISTS "ImportSlotModels" ([Kind] INTEGER NOT NULL,[ItemID] INTEGER NOT NULL,[Slot] INTEGER NOT NULL,[SourceID] INTEGER NOT NULL,[Seen] INTEGER NOT NULL DEFAULT 0,[Given] INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (Kind,ItemID,Slot,SourceID)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS "WindowTitleModels" ([ID] INTEGER PRIMARY KEY,[AppModelID] INTEGER NOT NULL,[Title] nvarchar NOT NULL,UNIQUE (AppModelID,Title));
 CREATE TABLE IF NOT EXISTS "TitleHourLogModels" ([AppModelID] INTEGER NOT NULL,[Hour] INTEGER NOT NULL,[TitleID] INTEGER NOT NULL,[Time] INTEGER NOT NULL,PRIMARY KEY (AppModelID,Hour,TitleID)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS "StillHourLogModels" ([DataTime] datetime NOT NULL,[AppModelID] INTEGER NOT NULL,[Time] INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (DataTime,AppModelID)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_still_app_time ON StillHourLogModels(AppModelID, DataTime, Time);
+CREATE TABLE IF NOT EXISTS "SystemStateLogModels" ([DataTime] datetime NOT NULL,[Kind] TEXT NOT NULL,[Time] INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (DataTime,Kind)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS "MetaModels" ([Key] TEXT PRIMARY KEY,[Val] TEXT NOT NULL DEFAULT '') WITHOUT ROWID;
 "#;
 
 /// The tables of [`RUST_SCHEMA`].
@@ -81,6 +85,9 @@ pub const RUST_TABLES: &[&str] = &[
     "ImportSlotModels",
     "WindowTitleModels",
     "TitleHourLogModels",
+    "StillHourLogModels",
+    "SystemStateLogModels",
+    "MetaModels",
 ];
 
 /// Columns added to [`RUST_SCHEMA`] later.

@@ -37,6 +37,7 @@ import RuleStats from "../components/settings/RuleStats.vue";
 import UsageHistory from "../components/settings/UsageHistory.vue";
 import RangeBars from "../components/settings/RangeBars.vue";
 import CardTrend from "../components/settings/CardTrend.vue";
+import UncategorizedManager from "../components/settings/UncategorizedManager.vue";
 import { START_PAGES, statusName, themeName } from "../components/settings/names";
 import { reloadUsage, sliceDays, useUsage } from "../components/settings/usage";
 import { QUERY_KEY, VIS_KEY } from "../components/settings/context";
@@ -182,7 +183,19 @@ const language = computed({
   get: () => languages.value.find((o) => o.value === cfg.value?.General.Language)?.value ?? "",
   set: (v) => (cfg.value!.General.Language = v),
 });
-const awayMinutes = computed<SelectOption<number>[]>(() => [1, 3, 5, 10, 15, 30].map((n) => ({ value: n, label: t("common.nMin", { n }) })));
+const AWAY_PRESETS = [5, 15, 30, 60] as const;
+const awayOptions = computed<SegOption<number>[]>(() => AWAY_PRESETS.map((n) => ({ value: n, label: t("common.nMin", { n }) })));
+const awayMinutesModel = computed({
+  get: () => {
+    const v = cfg.value?.Behavior.AwayMinutes ?? 30;
+    return AWAY_PRESETS.includes(v as (typeof AWAY_PRESETS)[number])
+      ? v
+      : AWAY_PRESETS.reduce((best, p) => (Math.abs(p - v) < Math.abs(best - v) ? p : best), 30);
+  },
+  set: (v: number) => {
+    if (cfg.value) cfg.value.Behavior.AwayMinutes = v;
+  },
+});
 
 const ZOOMS: SegOption<number>[] = [100, 110, 125].map((v) => ({ value: v, label: `${v}%` }));
 
@@ -221,6 +234,9 @@ const fontName = computed({
 
 // ------------------------------------------------------------------ search
 const query = ref("");
+const searching = computed(() => query.value.trim().length > 0);
+const uncCounts = ref({ app: 0, site: 0 });
+const uncTotal = computed(() => uncCounts.value.app + uncCounts.value.site);
 // ≥900px the search box sits in the sticky left index, between the Tai card and the section list (owner: "搜索应该放到
 //红框这里，而不是右侧"); narrower the index collapses into a chip row, so the search stays in the header row.
 const ww = useWindowWidth();
@@ -229,7 +245,7 @@ provide(QUERY_KEY, query);
 const vis = reactive(new Map<string, boolean>());
 provide(VIS_KEY, vis);
 const hidden = computed(() => new Set(SECTIONS.filter((s) => vis.get(s.id) === false).map((s) => s.id as string)));
-const noMatch = computed(() => !!query.value.trim() && hidden.value.size === SECTIONS.length);
+const noMatch = computed(() => searching.value && hidden.value.size === SECTIONS.length);
 
 // ------------------------------------------------------------------ index (left)
 const SECTIONS = [
@@ -239,6 +255,7 @@ const SECTIONS = [
   { id: "live", icon: "monitor" },
   { id: "web", icon: "globe" },
   { id: "behavior", icon: "eyeoff" },
+  { id: "uncategorized", icon: "inbox" },
   { id: "reminders", icon: "bell" },
   { id: "links", icon: "link" },
   { id: "data", icon: "database" },
@@ -253,6 +270,7 @@ const SECTION_ACCENT: Record<SectionId, string> = {
   live: "var(--chart-7)",
   web: "var(--web)",
   behavior: "var(--chart-3)",
+  uncategorized: "var(--chart-1)",
   reminders: "var(--chart-6)",
   links: "var(--chart-4)",
   data: "var(--chart-2)",
@@ -284,6 +302,7 @@ const indexDetail = computed<Partial<Record<SectionId, { t: string; c?: string; 
             : { t: t("set.srv.off"), c: "var(--destructive)", dot: true }
         : { t: "…" },
     behavior: { t: String(b.IgnoreProcessList.length + b.IgnoreURLList.length) },
+    uncategorized: uncTotal.value > 0 ? { t: String(uncTotal.value), c: "var(--primary-text)" } : { t: "0" },
     reminders: { t: String(c.Reminders.filter((r) => r.Enabled).length) },
     links: { t: c.Links.length ? `${liveLinks.value}/${c.Links.length}` : "0" },
     data: c.Backup.IsEnabled && state.backup?.error ? { t: t("set.idx.backupFailed"), c: "var(--destructive)", dot: true } : undefined,
@@ -291,43 +310,13 @@ const indexDetail = computed<Partial<Record<SectionId, { t: string; c?: string; 
   };
 });
 
-// ------------------------------------------------------------------ scroll spy
+// ------------------------------------------------------------------ single-page menu switching
 const active = ref<SectionId>("general");
 const root = ref<HTMLElement>();
 let scroller: HTMLElement | null = null;
-let lockUntil = 0;
-let raf = 0;
 
-function sectionEl(id: string) {
-  return document.getElementById(`s-${id}`);
-}
-function go(id: string, smooth = true) {
-  if (!SECTIONS.some((s) => s.id === id)) return;
-  if (hidden.value.has(id)) query.value = "";
-  nextTick(() => {
-    const el = sectionEl(id);
-    if (!el) return;
-    active.value = id as SectionId;
-    lockUntil = Date.now() + (smooth ? 700 : 0);
-    el.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
-    // Update the URL without a router navigation (App keys pages by path; a navigation would remount).
-    history.replaceState(history.state, "", `#/settings#${id}`);
-  });
-}
-function onScroll() {
-  if (raf) return;
-  raf = requestAnimationFrame(() => {
-    raf = 0;
-    if (!scroller || Date.now() < lockUntil) return;
-    const top = scroller.getBoundingClientRect().top + 60;
-    let cur: SectionId = SECTIONS[0].id;
-    for (const s of SECTIONS) {
-      const el = sectionEl(s.id);
-      if (el && !hidden.value.has(s.id) && el.getBoundingClientRect().top <= top) cur = s.id;
-    }
-    if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) cur = SECTIONS[SECTIONS.length - 1].id;
-    active.value = cur;
-  });
+function isShown(id: SectionId): boolean {
+  return searching.value || active.value === id;
 }
 function findScroller(el: HTMLElement | null): HTMLElement | null {
   for (let p = el?.parentElement; p; p = p.parentElement) {
@@ -336,28 +325,33 @@ function findScroller(el: HTMLElement | null): HTMLElement | null {
   }
   return null;
 }
-function attachScroll() {
-  if (scroller) return;
-  scroller = findScroller(root.value ?? null);
-  scroller?.addEventListener("scroll", onScroll, { passive: true });
+function go(id: string) {
+  if (!SECTIONS.some((s) => s.id === id)) return;
+  if (searching.value) query.value = "";
+  active.value = id as SectionId;
+  history.replaceState(history.state, "", `#/settings#${id}`);
+  nextTick(() => {
+    if (!scroller) scroller = findScroller(root.value ?? null);
+    scroller?.scrollTo({ top: 0, behavior: "auto" });
+  });
 }
 async function jumpToHash() {
   const h = (route.hash || "").replace(/^#/, "");
   // One row, not a section: from the notice about window titles.
   if (h === "titles") {
     query.value = "";
+    active.value = "behavior";
     await nextTick();
     return void requestAnimationFrame(() => pickRule("titles", "auto"));
   }
   if (!h || !SECTIONS.some((s) => s.id === h)) return;
-  await nextTick();
-  requestAnimationFrame(() => go(h, false));
+  go(h);
 }
 
 // The notice can be clicked while this page is open.
 watch(() => route.hash, jumpToHash);
 onMounted(async () => {
-  attachScroll();
+  scroller = findScroller(root.value ?? null);
   refreshInfo();
   countTitles();
   if (!cfg.value) {
@@ -374,8 +368,6 @@ onMounted(async () => {
   jumpToHash();
 });
 onBeforeUnmount(() => {
-  scroller?.removeEventListener("scroll", onScroll);
-  cancelAnimationFrame(raf);
   clearTimeout(flashTimer);
   if (pending) doSave(); // flush a change made <300ms before leaving
 });
@@ -848,7 +840,7 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
         <EmptyState v-if="noMatch" size="sm" icon="search" :title="t('set.noMatch', { q: query.trim() })" />
 
         <!-- 常规 -->
-        <SettingSection id="general" :accent="SECTION_ACCENT.general" :title="t('set.sec.general')" :description="t('set.desc.general')">
+        <SettingSection id="general" :active="isShown('general')" :accent="SECTION_ACCENT.general" :title="t('set.sec.general')" :description="t('set.desc.general')">
           <SettingRow icon="languages" :label="t('set.lang')" :description="t('set.lang.d')" :keywords="t('set.lang.kw')">
             <template #control><Select v-model="language" :options="languages" size="sm" placement="bottom-end" /></template>
           </SettingRow>
@@ -865,6 +857,7 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
         <!-- 外观 -->
         <SettingSection
           id="appearance"
+          :active="isShown('appearance')"
           :accent="SECTION_ACCENT.appearance"
           :title="t('set.sec.appearance')"
           :description="t('set.desc.appearance')"
@@ -895,7 +888,7 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
         </SettingSection>
 
         <!-- 启动 -->
-        <SettingSection id="startup" :accent="SECTION_ACCENT.startup" :title="t('set.sec.startup')" :description="t('set.desc.startup')" :footer="t('set.foot.startup')">
+        <SettingSection id="startup" :active="isShown('startup')" :accent="SECTION_ACCENT.startup" :title="t('set.sec.startup')" :description="t('set.desc.startup')" :footer="t('set.foot.startup')">
           <SettingRow icon="power" :label="t('set.autostart')" :description="t('set.autostart.d')" :keywords="t('set.autostart.kw')">
             <template #control><Switch v-model="cfg.General.IsStartatboot" size="sm" /></template>
           </SettingRow>
@@ -911,7 +904,7 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
         </SettingSection>
 
         <!-- 实时显示 -->
-        <SettingSection v-if="live" id="live" :accent="SECTION_ACCENT.live" :title="t('set.sec.live')" :description="t('set.desc.live')" :footer="t('set.foot.live')">
+        <SettingSection v-if="live" id="live" :active="isShown('live')" :accent="SECTION_ACCENT.live" :title="t('set.sec.live')" :description="t('set.desc.live')" :footer="t('set.foot.live')">
           <SettingRow icon="timer" :label="t('set.live.strip')" :description="t('set.live.strip.d')" :keywords="t('set.live.strip.kw')">
             <template #control><Switch :model-value="live.Strip" size="sm" @update:model-value="(v) => setLive({ Strip: v })" /></template>
           </SettingRow>
@@ -929,7 +922,7 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
         </SettingSection>
 
         <!-- 网站统计 -->
-        <SettingSection id="web" :accent="SECTION_ACCENT.web" :title="t('set.sec.web')" :description="t('set.desc.web')" :footer="t('set.foot.web')">
+        <SettingSection id="web" :active="isShown('web')" :accent="SECTION_ACCENT.web" :title="t('set.sec.web')" :description="t('set.desc.web')" :footer="t('set.foot.web')">
           <SettingRow icon="globe" :label="t('set.web')" :keywords="t('set.web.kw')">
             <template #description>
               <T k="set.web.d">
@@ -986,7 +979,7 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
         </SettingSection>
 
         <!-- 行为 -->
-        <SettingSection id="behavior" :accent="SECTION_ACCENT.behavior" :title="t('set.sec.behavior')" :description="t('set.desc.behavior')" :footer="t('set.foot.behavior')">
+        <SettingSection id="behavior" :active="isShown('behavior')" :accent="SECTION_ACCENT.behavior" :title="t('set.sec.behavior')" :description="t('set.desc.behavior')" :footer="t('set.foot.behavior')">
           <template #chart><RuleStats :rows="ruleRows" @pick="pickRule" /></template>
           <SettingRow
             icon="coffee"
@@ -998,8 +991,11 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
           </SettingRow>
           <SettingRow v-if="cfg.Behavior.IsSleepWatch" icon="timer" :label="t('set.awayAfter')" :description="t('set.awayAfter.d')" :keywords="t('set.awayAfter.kw')">
             <template #control>
-              <Select v-model="cfg.Behavior.AwayMinutes" :options="awayMinutes" size="sm" :width="88" placement="bottom-end" />
+              <Segmented v-model="awayMinutesModel" :options="awayOptions" size="sm" />
             </template>
+          </SettingRow>
+          <SettingRow v-if="cfg.Behavior.IsSleepWatch" icon="music" :label="t('set.mediaActive')" :description="t('set.mediaActive.d')" :keywords="t('set.mediaActive.kw')">
+            <template #control><Switch v-model="cfg.Behavior.MediaKeepsActive" size="sm" /></template>
           </SettingRow>
           <SettingRow icon="filter" :label="t('set.hideIgnored')" :description="t('set.hideIgnored.d')" :keywords="t('set.hideIgnored.kw')">
             <template #control><Switch v-model="cfg.General.HideIgnoredInStats" size="sm" /></template>
@@ -1121,9 +1117,22 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
           </SettingRow>
         </SettingSection>
 
+        <!-- 未分类整理 -->
+        <SettingSection
+          id="uncategorized"
+          :active="isShown('uncategorized')"
+          :accent="SECTION_ACCENT.uncategorized"
+          :title="t('set.sec.uncategorized')"
+          :description="t('set.desc.uncategorized')"
+          :footer="t('set.foot.uncategorized')"
+        >
+          <UncategorizedManager @counts="uncCounts = $event" />
+        </SettingSection>
+
         <!-- 提醒 -->
         <SettingSection
           id="reminders"
+          :active="isShown('reminders')"
           :accent="SECTION_ACCENT.reminders"
           :title="t('set.sec.reminders')"
           :description="t('set.desc.reminders')"
@@ -1135,6 +1144,7 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
         <!-- 关联 -->
         <SettingSection
           id="links"
+          :active="isShown('links')"
           :accent="SECTION_ACCENT.links"
           :title="t('set.sec.links')"
           :description="tn('set.desc.links', cfg.Links.length, { live: liveLinks })"
@@ -1144,7 +1154,7 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
         </SettingSection>
 
         <!-- 数据 -->
-        <SettingSection id="data" :accent="SECTION_ACCENT.data" :title="t('set.sec.data')" :description="t('set.desc.data')">
+        <SettingSection id="data" :active="isShown('data')" :accent="SECTION_ACCENT.data" :title="t('set.sec.data')" :description="t('set.desc.data')">
           <template #chart>
             <UsageHistory
               :months="usage.months.value"
@@ -1275,7 +1285,7 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
         </SettingSection>
 
         <!-- 关于 -->
-        <SettingSection id="about" :accent="SECTION_ACCENT.about" :title="t('set.sec.about')" :description="t('set.desc.about')" :footer="t('set.foot.about')">
+        <SettingSection id="about" :active="isShown('about')" :accent="SECTION_ACCENT.about" :title="t('set.sec.about')" :description="t('set.desc.about')" :footer="t('set.foot.about')">
           <SettingRow :keywords="t('set.about.kw')" class="about-row">
             <template #label>
               <span class="about">
@@ -1325,7 +1335,6 @@ const saveText = computed(() => t(saving.value ? "set.saving" : savedFlash.value
             </template>
           </SettingRow>
         </SettingSection>
-        <div class="tail" />
       </div>
 
       <!-- ============================== glance (wide) -->

@@ -110,7 +110,7 @@ foreach ($file in @('README.md', 'CHANGELOG.md', 'LICENSE', 'VERSION', $guideNam
 Copy-Item -LiteralPath (Join-Path $root 'extension\chrome') -Destination (Join-Path $stage 'extension\chrome') -Recurse
 New-Item -ItemType Directory -Path (Join-Path $stage 'docs') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'docs\DEVLOG.md') -Destination (Join-Path $stage 'docs\DEVLOG.md')
-foreach ($doc in @('docs\research-v1.3.md', 'docs\overview-plan-v1.3.md', 'docs\plan-v1.4.md', 'docs\plan-v1.5.md', 'docs\plan-v1.6.md', 'docs\plan-v1.7.md', 'docs\plan-v1.8.md', 'docs\plan-v1.9.md', 'docs\plan-v2.0.md', 'docs\plan-v2.1.md')) {
+foreach ($doc in @('docs\research-v1.3.md', 'docs\overview-plan-v1.3.md', 'docs\plan-v1.4.md', 'docs\plan-v1.5.md', 'docs\plan-v1.6.md', 'docs\plan-v1.7.md', 'docs\plan-v1.8.md', 'docs\plan-v1.9.md', 'docs\plan-v2.0.md', 'docs\plan-v2.1.md', 'docs\plan-v2.2.md')) {
     $docPath = Join-Path $root $doc
     if (-not (Test-Path -LiteralPath $docPath)) { throw "Missing documentation: $docPath" }
     Copy-Item -LiteralPath $docPath -Destination (Join-Path $stage 'docs') -Force
@@ -121,6 +121,10 @@ Copy-Item -LiteralPath $designDoc.FullName -Destination (Join-Path $stage $desig
 $screenshot = Join-Path $root "docs\screenshot-$version.png"
 if (-not (Test-Path -LiteralPath $screenshot)) { throw "Missing screenshot: $screenshot" }
 Copy-Item -LiteralPath $screenshot -Destination (Join-Path $stage "docs\screenshot-$version.png")
+$screenshotDark = Join-Path $root "docs\screenshot-$version-dark.png"
+if (Test-Path -LiteralPath $screenshotDark) {
+    Copy-Item -LiteralPath $screenshotDark -Destination (Join-Path $stage "docs\screenshot-$version-dark.png")
+}
 Copy-Item -LiteralPath (Join-Path $root 'scripts\install.ps1') -Destination (Join-Path $stage 'install.ps1')
 
 # Portable/manual ZIP (existing install.ps1 workflow).

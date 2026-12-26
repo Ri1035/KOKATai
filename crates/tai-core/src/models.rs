@@ -234,6 +234,19 @@ pub struct PageVisit {
     pub seconds: i64,
 }
 
+/// Three-time and off-screen duration breakdown for a date range (or one app when `app_id` is supplied).
+/// `active_seconds + still_seconds == total_seconds` always holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimeBreakdown {
+    pub total_seconds: i64,
+    pub active_seconds: i64,
+    pub still_seconds: i64,
+    pub locked_seconds: i64,
+    pub sleep_seconds: i64,
+    pub off_seconds: i64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

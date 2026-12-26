@@ -13,7 +13,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Condvar, Mutex, RwLock};
 
 use crate::config::Config;
 use crate::db::Db;
@@ -76,6 +76,8 @@ pub struct Shared {
     pub(crate) live: Mutex<LiveNow>,
     /// Odd while the tracker writes: the database and `live` do not fit together then.
     pub(crate) live_seq: AtomicU64,
+    /// Wakes the tracker loop immediately on pause/resume/stop instead of 100ms polling.
+    wake: (Mutex<()>, Condvar),
 }
 
 impl Shared {
@@ -101,7 +103,13 @@ impl Shared {
             failing_since: Mutex::new(None),
             live: Mutex::new(LiveNow { state: State::Idle, tick: now(), run: None }),
             live_seq: AtomicU64::new(0),
+            wake: (Mutex::new(()), Condvar::new()),
         })
+    }
+
+    pub(crate) fn wake_tracker(&self) {
+        let _g = self.wake.0.lock();
+        self.wake.1.notify_all();
     }
 
     /// Pause or resume recording. The tracker notices within ~100 ms: on pause it closes
@@ -116,6 +124,7 @@ impl Shared {
         let changed = self.paused.swap(paused, Ordering::SeqCst) != paused;
         if changed {
             *since = paused.then_some(at);
+            self.wake_tracker();
         }
         changed
     }
@@ -179,6 +188,7 @@ impl Shared {
 
 pub struct Tracker {
     stop: Arc<AtomicBool>,
+    shared: Arc<Shared>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -188,13 +198,14 @@ impl Tracker {
     pub fn start(shared: Arc<Shared>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let s2 = stop.clone();
+        let sh = shared.clone();
         // Before the thread runs: an extension can be faster.
         shared.hold_pages();
         let handle = std::thread::Builder::new()
             .name("tai-tracker".into())
             .spawn(move || run(shared, s2))
             .expect("spawn tracker");
-        Self { stop, handle: Some(handle) }
+        Self { stop, shared: sh, handle: Some(handle) }
     }
 
     /// False once the thread has ended (it only ends on [`Tracker::stop`], unless something outside a tick panicked).
@@ -205,6 +216,7 @@ impl Tracker {
     /// Stop and flush the open session.
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        self.shared.wake_tracker();
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
@@ -314,18 +326,32 @@ impl OsProbe {
     }
 
     fn observe(&mut self, shared: &Shared, t: NaiveDateTime, paused: bool, sleep_watch: bool) -> Observation {
-        let away_ms = shared.config.read().behavior.away_ms();
+        let (away_ms, media_keeps_active) = {
+            let b = &shared.config.read().behavior;
+            (b.away_ms(), b.media_keeps_active)
+        };
+        let locked = crate::win::is_session_locked();
+        // While paused or locked nothing foreground-related is recorded: short-circuit all window/audio queries.
+        if paused || locked {
+            return Observation {
+                now: t,
+                foreground: None,
+                idle_ms: 0,
+                locked,
+                audio_playing: false,
+                sleep_watch,
+                paused,
+                fullscreen: false,
+            };
+        }
         let input_idle = crate::win::idle_millis();
         // Gamepads are polled only without keyboard / mouse input and only when it matters (#99).
-        let idle = if paused || !sleep_watch {
+        let idle = if !sleep_watch {
             input_idle
         } else {
             self.pads.idle_ms(crate::win::tick_millis(), input_idle, crate::win::gamepad_state)
         };
-        // While paused nothing is recorded, so skip the window/filter/audio work.
-        let fg = if paused {
-            None
-        } else {
+        let fg = {
             let filter = shared.filter.read();
             crate::win::foreground_app(&filter).map(|f| {
                 let trackable = !f.is_system && filter.should_track_app(&f.process, &f.exe_path);
@@ -333,16 +359,16 @@ impl OsProbe {
                 Observed { process: f.process, exe_path: f.exe_path, trackable, title }
             })
         };
-        // Only sample audio / full-screen state when it matters (idle for a while): both are system calls.
-        let idle_long = !paused && sleep_watch && idle >= away_ms.min(SAMPLE_FROM_MS);
+        // Only sample audio / full-screen state when media_keeps_active is enabled and idle long enough.
+        let idle_long = media_keeps_active && sleep_watch && idle >= away_ms.min(SAMPLE_FROM_MS);
         Observation {
             now: t,
             foreground: fg,
             idle_ms: idle,
-            locked: crate::win::is_session_locked(),
+            locked: false,
             audio_playing: idle_long && self.audio.is_playing(),
             sleep_watch,
-            paused,
+            paused: false,
             fullscreen: idle_long && crate::win::is_d3d_fullscreen(),
         }
     }
@@ -406,6 +432,10 @@ fn run_loop(
     let mut work = Duration::ZERO;
     let mut refreshed_day = now().date();
     let mut fails: u32 = 0;
+    let mut locked_since: Option<NaiveDateTime> = None;
+    let mut last_heartbeat: Option<NaiveDateTime> = None;
+    #[cfg(windows)]
+    let mut prev_clocks: Option<(u64, Option<u64>)> = Some((crate::win::tick_millis(), crate::win::unbiased_millis()));
 
     while !stop.load(Ordering::SeqCst) {
         let paused = shared.is_paused();
@@ -445,12 +475,69 @@ fn run_loop(
             }
 
             let segs = engine.tick(&obs);
+            let mut sys_writes: Vec<(&'static str, NaiveDateTime, i64)> = Vec::new();
             if let Some((from, to)) = engine.last_gap() {
-                log::info!("suspend gap: {from} -> {to} ({} min)", (to - from).num_minutes());
+                // Close any lock stretch at `from` before attributing the suspend gap to sleep.
+                if let Some(ls) = locked_since.take() {
+                    let secs = (from - ls).num_seconds();
+                    if secs > 0 {
+                        sys_writes.push(("locked", ls, secs));
+                    }
+                }
+                let wall_secs = (to - from).num_seconds();
+                let verified_sleep = {
+                    #[cfg(windows)]
+                    {
+                        let cur_tick = crate::win::tick_millis();
+                        let cur_unbiased = crate::win::unbiased_millis();
+                        let ok = match (prev_clocks, cur_unbiased) {
+                            (Some((pt, Some(pu))), Some(cu)) => {
+                                let td = cur_tick.saturating_sub(pt);
+                                let ud = cu.saturating_sub(pu);
+                                td >= (SUSPEND_GAP_SECS as u64) * 1000 && td.saturating_sub(ud) >= 10_000
+                            }
+                            _ => wall_secs > SUSPEND_GAP_SECS,
+                        };
+                        prev_clocks = Some((cur_tick, cur_unbiased));
+                        ok
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        wall_secs > SUSPEND_GAP_SECS
+                    }
+                };
+                if verified_sleep && wall_secs > 0 {
+                    sys_writes.push(("sleep", from, wall_secs));
+                }
+                log::info!("suspend gap: {from} -> {to} ({} min, sleep={verified_sleep})", (to - from).num_minutes());
+            } else {
+                #[cfg(windows)]
+                {
+                    prev_clocks = Some((crate::win::tick_millis(), crate::win::unbiased_millis()));
+                }
+            }
+            // Track lock screen seconds in real time and flush every 60s or on unlock.
+            if engine.state() == State::Locked {
+                let since = *locked_since.get_or_insert(t);
+                let secs = (t - since).num_seconds();
+                if secs >= crate::session::FLUSH_EVERY_SECS {
+                    sys_writes.push(("locked", since, secs));
+                    locked_since = Some(t);
+                }
+            } else if let Some(since) = locked_since.take() {
+                let secs = (t - since).num_seconds();
+                if secs > 0 {
+                    sys_writes.push(("locked", since, secs));
+                }
             }
             // Before the write, which can take a while.
             shared.update_web_gate(t, engine.asleep_since(), engine.last_gap());
-            commit(shared, &mut runs, t, Ticked::of(&mut engine, segs));
+            commit(shared, &mut runs, t, Ticked::of(&mut engine, segs, sys_writes));
+            // Refresh persistent heartbeat at most once a minute for shutdown/offline inference.
+            if last_heartbeat.is_none_or(|h| (t - h).num_seconds() >= crate::session::FLUSH_EVERY_SECS) {
+                let _ = shared.db.meta_set("heartbeat_at", &crate::db::fmt_dt(t));
+                last_heartbeat = Some(t);
+            }
             // Now, not `t`: records came in while the write took its time.
             shared.write_settled_pages(now(), engine.settled());
             // Not while paused: the page resumes only from the paused state.
@@ -476,7 +563,7 @@ fn run_loop(
                 }
                 if fails == FAILS_BEFORE_ERROR {
                     // Save what the old engine holds, then start over.
-                    let last = Ticked { state: State::Error, ..finish(&mut engine) };
+                    let last = Ticked { state: State::Error, ..finish(&mut engine, &mut locked_since) };
                     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| commit(shared, &mut runs, now(), last)));
                     engine = Engine::new();
                     engine.set_away_ms(shared.config.read().behavior.away_ms());
@@ -487,31 +574,48 @@ fn run_loop(
             }
         }
 
-        // Sleep, but wake promptly on stop or on a pause/resume toggle, so the session is closed (or restarted) at
-        // the moment the user clicked.
-        let slice = every.min(Duration::from_millis(100));
-        let mut slept = Duration::ZERO;
-        while slept < every {
-            if stop.load(Ordering::SeqCst) || shared.is_paused() != paused {
+        // Adaptive polling + Condvar wait: 1s while active, 3s while still/locked/paused (cuts idle wakeups by ~97%),
+        // while waking in < 1 ms on stop or pause/resume toggle.
+        let wait_for = if every >= Duration::from_secs(1) && matches!(engine.state(), State::Away | State::Locked | State::Paused) {
+            every * 3
+        } else {
+            every
+        };
+        let deadline = std::time::Instant::now() + wait_for;
+        let mut guard = shared.wake.0.lock();
+        while !stop.load(Ordering::SeqCst) && shared.is_paused() == paused {
+            let now_inst = std::time::Instant::now();
+            if now_inst >= deadline {
                 break;
             }
-            std::thread::sleep(slice);
-            slept += slice;
+            shared.wake.1.wait_until(&mut guard, deadline);
         }
     }
-    let last = finish(&mut engine);
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| commit(shared, &mut runs, now(), last))).is_err() {
+    let last = finish(&mut engine, &mut locked_since);
+    let end_t = now();
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| commit(shared, &mut runs, end_t, last))).is_err() {
         log::error!("tracker: final write failed");
     }
+    let _ = shared.db.meta_set("heartbeat_at", &crate::db::fmt_dt(end_t));
     shared.write_all_pages();
     shared.write_waiting();
 }
 
 /// Everything the engine still holds; nothing when it panics.
-fn finish(engine: &mut Engine) -> Ticked<'static> {
-    let (segs, titles) =
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (engine.finish(now()), engine.take_titles()))).unwrap_or_default();
-    Ticked { segs, titles, open: None, state: State::Idle, gap: false }
+fn finish(engine: &mut Engine, locked_since: &mut Option<NaiveDateTime>) -> Ticked<'static> {
+    let end_t = now();
+    let mut sys = Vec::new();
+    if let Some(since) = locked_since.take() {
+        let secs = (end_t - since).num_seconds();
+        if secs > 0 {
+            sys.push(("locked", since, secs));
+        }
+    }
+    let (segs, still, titles) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        (engine.finish(end_t), engine.take_still(), engine.take_titles())
+    }))
+    .unwrap_or_default();
+    Ticked { segs, still, titles, sys, open: None, state: State::Idle, gap: false }
 }
 
 /// Create or refresh the app row (description, path, icon). False when the database could not be read or written.
@@ -570,7 +674,9 @@ pub fn icon_file_name(process: &str, description: &str) -> String {
 /// What one tick of the engine gave. Titles can come without segments, see [`Engine::take_titles`].
 pub(crate) struct Ticked<'a> {
     segs: Vec<Segment>,
+    still: Vec<Segment>,
     titles: Vec<TitleSpan>,
+    sys: Vec<(&'static str, NaiveDateTime, i64)>,
     /// See [`Engine::open_from`].
     open: Option<(&'a str, NaiveDateTime)>,
     state: State,
@@ -579,9 +685,10 @@ pub(crate) struct Ticked<'a> {
 }
 
 impl<'a> Ticked<'a> {
-    pub(crate) fn of(engine: &'a mut Engine, segs: Vec<Segment>) -> Self {
+    pub(crate) fn of(engine: &'a mut Engine, segs: Vec<Segment>, sys: Vec<(&'static str, NaiveDateTime, i64)>) -> Self {
+        let still = engine.take_still();
         let titles = engine.take_titles();
-        Self { segs, titles, open: engine.open_from(), state: engine.state(), gap: engine.last_gap().is_some() }
+        Self { segs, still, titles, sys, open: engine.open_from(), state: engine.state(), gap: engine.last_gap().is_some() }
     }
 }
 
@@ -613,11 +720,11 @@ pub(crate) fn commit(shared: &Shared, runs: &mut RunTracker, t: NaiveDateTime, t
     // before the write, so the current use stays right when that fails
     let run = runs.feed(t, &tick.segs, tick.open, tick.state, tick.gap);
     let waiting = shared.has_pending();
-    let some = !tick.segs.is_empty() || !tick.titles.is_empty();
+    let some = !tick.segs.is_empty() || !tick.still.is_empty() || !tick.titles.is_empty() || !tick.sys.is_empty();
     {
         let mut guard = LiveGuard::new(shared);
         if some || waiting {
-            record(shared, tick.segs, tick.titles);
+            record(shared, tick.segs, tick.still, tick.titles, tick.sys);
         }
         *shared.live.lock() = LiveNow { state: tick.state, tick: t, run };
         guard.done = true;
@@ -628,7 +735,7 @@ pub(crate) fn commit(shared: &Shared, runs: &mut RunTracker, t: NaiveDateTime, t
     }
 }
 
-fn record(shared: &Shared, segs: Vec<Segment>, titles: Vec<TitleSpan>) {
+fn record(shared: &Shared, segs: Vec<Segment>, still: Vec<Segment>, titles: Vec<TitleSpan>, sys: Vec<(&'static str, NaiveDateTime, i64)>) {
     let links = shared.config.read().links.clone();
     let mut running: Option<HashSet<String>> = None;
     let mut writes = Vec::new();
@@ -650,9 +757,17 @@ fn record(shared: &Shared, segs: Vec<Segment>, titles: Vec<TitleSpan>) {
         writes.push(Write::App(s));
         writes.append(&mut linked);
     }
+    for s in still {
+        log::debug!("still: {} {} +{}s", s.process, s.start, s.seconds);
+        writes.push(Write::Still(s));
+    }
     // After the app's time, which limits them, and before the reminders, which may count them for another category.
     if !titles.is_empty() {
         writes.push(Write::Titles(titles));
+    }
+    for (kind, start, seconds) in sys {
+        log::debug!("system state {kind}: {start} +{seconds}s");
+        writes.push(Write::SystemState { kind, start, seconds });
     }
     shared.write_time(writes);
 }
@@ -755,7 +870,9 @@ mod tests {
     #[test]
     fn an_app_that_could_not_be_stored_is_stored_later() {
         let dir = tempfile::tempdir().unwrap();
-        let shared = Shared::new(Arc::new(Db::open_in_memory().unwrap()), dir.path().to_path_buf(), Config::default());
+        let mut cfg = Config::default();
+        cfg.behavior.away_minutes = 5;
+        let shared = Shared::new(Arc::new(Db::open_in_memory().unwrap()), dir.path().to_path_buf(), cfg);
         shared.db.conn().pragma_update(None, "query_only", true).unwrap();
         let stop = AtomicBool::new(false);
         let (t0, mut n) = (now(), 0);
@@ -803,7 +920,9 @@ mod tests {
     #[test]
     fn panicking_ticks_do_not_stop_the_loop() {
         let dir = tempfile::tempdir().unwrap();
-        let shared = Shared::new(Arc::new(Db::open_in_memory().unwrap()), dir.path().to_path_buf(), Config::default());
+        let mut cfg = Config::default();
+        cfg.behavior.away_minutes = 5;
+        let shared = Shared::new(Arc::new(Db::open_in_memory().unwrap()), dir.path().to_path_buf(), cfg);
         let seen = Arc::new(Mutex::new(Vec::<State>::new()));
         let s2 = seen.clone();
         *shared.on_status.lock() = Some(Box::new(move |st| s2.lock().push(st.state)));
@@ -863,7 +982,9 @@ mod tests {
         type Ws = tungstenite::WebSocket<MaybeTlsStream<std::net::TcpStream>>;
 
         let dir = tempfile::tempdir().unwrap();
-        let shared = Shared::new(Arc::new(Db::open_in_memory().unwrap()), dir.path().to_path_buf(), Config::default());
+        let mut cfg = Config::default();
+        cfg.behavior.away_minutes = 5;
+        let shared = Shared::new(Arc::new(Db::open_in_memory().unwrap()), dir.path().to_path_buf(), cfg);
         let server = Arc::new(Mutex::new(Some(WebServer::start_on(shared.clone(), 0).unwrap())));
         let port = server.lock().as_ref().unwrap().port();
         let s2 = server.clone();

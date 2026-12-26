@@ -93,7 +93,7 @@ const catName = (id: number) => infos.value.get(id)?.name ?? tx("cat.uncategoriz
 const days = computed<HeatDay[]>(() => (data.value ? heatDays(data.value, withUnc.value, props.kind) : []));
 const led = computed(() => ledDays(days.value));
 const size = ref({ w: 0, h: 0 });
-const narrowCard = computed(() => size.value.w > 0 && size.value.w < 400);
+const narrowCard = computed(() => size.value.w > 0 && size.value.w < 440);
 
 interface Out {
   S: Sh[];
@@ -354,11 +354,12 @@ const foot = computed((): FootText => {
 .unc {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-size: 11px;
   color: var(--muted-foreground);
   white-space: nowrap;
   cursor: pointer;
+  flex: none;
 }
 .tight :deep(.it) {
   padding: 0 6px;

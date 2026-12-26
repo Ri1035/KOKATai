@@ -151,7 +151,7 @@ let themeApplied = false;
 let fadeTimer: ReturnType<typeof setTimeout> | undefined;
 function applyTheme() {
   const g = state.config?.General;
-  const mode = g?.Theme ?? 2;
+  const mode = g?.Theme ?? 0;
   const dark = mode === 1 || (mode === 2 && media.matches);
   const root = document.documentElement;
   // cross-fade colours (not layout) when light/dark flips after startup — same class lib/palette.ts uses

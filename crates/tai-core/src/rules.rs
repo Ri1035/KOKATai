@@ -246,9 +246,21 @@ impl RuleSet {
         Ok(RuleSet(out))
     }
 
+    #[cfg(test)]
     pub(crate) fn best_app(&self, process: &str, file: &str) -> Option<&Compiled> {
+        self.best_app_with_desc(process, "", file)
+    }
+
+    pub(crate) fn best_app_with_desc(&self, process: &str, description: &str, file: &str) -> Option<&Compiled> {
         let (name, file) = (lower(process), lower(file));
-        self.0.iter().find(|r| r.matches(if r.target == Target::Path { &file } else { &name }))
+        if let Some(hit) = self.0.iter().find(|r| r.matches(if r.target == Target::Path { &file } else { &name })) {
+            return Some(hit);
+        }
+        let desc = lower(description);
+        if desc.is_empty() {
+            return None;
+        }
+        self.0.iter().find(|r| r.target == Target::Name && r.matches(&desc))
     }
 
     pub(crate) fn best_site(&self, domain: &str) -> Option<&Compiled> {
@@ -258,6 +270,7 @@ impl RuleSet {
         self.0.iter().find(|r| r.matches(if r.with_port { &full } else { &host }))
     }
 
+    #[cfg(test)]
     fn best(&self, kind: RuleKind, key: &str, file: &str) -> Option<&Compiled> {
         match kind {
             RuleKind::App => self.best_app(key, file),
@@ -268,6 +281,14 @@ impl RuleSet {
 
 /// The category for an app or website that is being added, 0 = none. A problem with the rules must not cost the record.
 pub(crate) fn category_for(c: &Connection, kind: RuleKind, key: &str, file: &str) -> i64 {
+    category_for_with_desc(c, kind, key, "", file)
+}
+
+pub(crate) fn category_for_app(c: &Connection, process: &str, description: &str, file: &str) -> i64 {
+    category_for_with_desc(c, RuleKind::App, process, description, file)
+}
+
+fn category_for_with_desc(c: &Connection, kind: RuleKind, key: &str, description: &str, file: &str) -> i64 {
     let set = match RuleSet::load(c, kind, None) {
         Ok(s) => s,
         Err(e) => {
@@ -275,7 +296,11 @@ pub(crate) fn category_for(c: &Connection, kind: RuleKind, key: &str, file: &str
             return 0;
         }
     };
-    let Some(r) = set.best(kind, key, file) else { return 0 };
+    let hit = match kind {
+        RuleKind::App => set.best_app_with_desc(key, description, file),
+        RuleKind::Site => set.best_site(key),
+    };
+    let Some(r) = hit else { return 0 };
     match r.rule_id {
         i64::MAX => log::info!("new {} goes to category {} (folder)", kind.name(), r.category_id),
         id => log::info!("new {} goes to category {} (rule {id})", kind.name(), r.category_id),
@@ -432,7 +457,11 @@ impl Db {
         while let Some(r) = rows.next()? {
             let text = |i: usize| r.get::<_, Option<String>>(i).map(Option::unwrap_or_default);
             let app = App { id: r.get(0)?, name: text(3)?, alias: text(4)?, description: text(5)?, file: text(6)?, ..Default::default() };
-            let Some(rule) = set.best(kind, &app.name, &app.file).filter(|r| r.category_id == d.id()) else { continue };
+            let hit = match kind {
+                RuleKind::App => set.best_app_with_desc(&app.name, &app.description, &app.file),
+                RuleKind::Site => set.best_site(&app.name),
+            };
+            let Some(rule) = hit.filter(|r| r.category_id == d.id()) else { continue };
             out.matched += 1;
             if r.get(2)? {
                 out.hits.push(RuleHit { id: app.id, name: app.display_name().to_string(), icon_file: text(1)?, rule: rule.source.clone() });

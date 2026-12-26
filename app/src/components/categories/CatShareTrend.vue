@@ -124,7 +124,7 @@ function layout(pw: number, ph: number): Out {
     place(L);
   }
   const NR = 1 + Math.max(0, ...placed.map((P) => P.r!));
-  const TOPM = 8 + 15 * NR;
+  const TOPM = 12 + 15 * NR;
   const plotH = ph - AXB - TOPM;
   const yv = (f: number) => TOPM + plotH * (1 - f);
   // ---- layers
@@ -185,7 +185,7 @@ function layout(pw: number, ph: number): Out {
   o.S.push({ t: "x", x: GL + plotW + 8, y: yl + 11, s: `${Math.round(lo0[n - 1] * 100)}%`, cls: "val" });
   // markers
   for (const L of placed) {
-    const ly = 4 + 15 * L.r!;
+    const ly = 6 + 15 * L.r!;
     const i0 = Math.max(0, Math.min(n - 1, Math.floor(L.f)));
     const i1 = Math.min(n - 1, i0 + 1);
     const t = Math.min(1, Math.max(0, L.f - i0));

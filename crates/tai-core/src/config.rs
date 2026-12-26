@@ -162,9 +162,10 @@ pub struct Behavior {
     pub is_url_white_list: bool,
     #[serde(rename = "URLWhiteList")]
     pub url_white_list: Vec<String>,
-    /// Minutes without input (and without sound) before the user counts as away (1–30, see [`Behavior::away_ms`]).
-    /// New in the Rust version; 1.x ignores the unknown key and always used 5.
+    /// Minutes without input before the session enters still time (5 / 15 / 30 / 60 preset, default 30).
     pub away_minutes: u32,
+    /// When true (default), audio playback or exclusive D3D fullscreen keeps the session Active instead of Still.
+    pub media_keeps_active: bool,
     /// Extra overlay processes (frame generation, GPU overlays...): while one of them is in front, the time goes to
     /// the window below it. Process names, case-insensitive, `.exe` optional. New in the Rust version.
     pub overlay_process_list: Vec<String>,
@@ -177,8 +178,8 @@ pub struct Behavior {
 }
 
 /// Default and allowed range of `Behavior.AwayMinutes`.
-pub const AWAY_MINUTES_DEFAULT: u32 = 5;
-pub const AWAY_MINUTES_RANGE: std::ops::RangeInclusive<u32> = 1..=30;
+pub const AWAY_MINUTES_DEFAULT: u32 = 30;
+pub const AWAY_MINUTES_RANGE: std::ops::RangeInclusive<u32> = 1..=60;
 
 impl Behavior {
     /// The away threshold in milliseconds; values outside 1–30 minutes (a hand-edited file) are clamped.
@@ -213,6 +214,7 @@ impl Default for Behavior {
             is_url_white_list: false,
             url_white_list: vec![],
             away_minutes: AWAY_MINUTES_DEFAULT,
+            media_keeps_active: true,
             overlay_process_list: vec![],
             is_window_title_enabled: true,
             title_ignore_process_list: vec![],
@@ -424,10 +426,11 @@ impl Config {
         let (g, b, l) = (&self.general, &self.behavior, &self.live);
         let on = |v: bool| if v { "on" } else { "off" };
         format!(
-            "web stats {}, sleep watch {} ({} min), whitelist {} ({} entries), url whitelist {} ({} entries), ignored apps {}, ignored urls {}, overlay apps {}, window titles {} ({} apps excluded), hide ignored in stats {}, links {} ({} active), reminders {} ({} on), auto backup {}, live strip {} (second line {}), desktop panel {}, live locked {}, autostart {}, tray icon {}, language {}, zoom {}%, font {}, update check {}, log level {}",
+            "web stats {}, sleep watch {} ({} min, media keeps active {}), whitelist {} ({} entries), url whitelist {} ({} entries), ignored apps {}, ignored urls {}, overlay apps {}, window titles {} ({} apps excluded), hide ignored in stats {}, links {} ({} active), reminders {} ({} on), auto backup {}, live strip {} (second line {}), desktop panel {}, live locked {}, autostart {}, tray icon {}, language {}, zoom {}%, font {}, update check {}, log level {}",
             on(g.is_web_enabled),
             on(b.is_sleep_watch),
             b.away_ms() / 60_000,
+            on(b.media_keeps_active),
             on(b.is_white_list),
             b.process_white_list.len(),
             on(b.is_url_white_list),
@@ -470,6 +473,7 @@ impl Config {
         flag("autostart", og.is_startatboot, ng.is_startatboot);
         flag("web stats", og.is_web_enabled, ng.is_web_enabled);
         flag("sleep watch", ob.is_sleep_watch, nb.is_sleep_watch);
+        flag("media keeps active", ob.media_keeps_active, nb.media_keeps_active);
         flag("whitelist", ob.is_white_list, nb.is_white_list);
         flag("url whitelist", ob.is_url_white_list, nb.is_url_white_list);
         flag("window titles", ob.is_window_title_enabled, nb.is_window_title_enabled);
@@ -677,22 +681,23 @@ mod tests {
         assert!(old.switch_diff(&old).is_empty());
     }
 
-    /// #79: the away time is stored as `AwayMinutes`, clamped to 1–30 when read.
+    /// #79: the away time is stored as `AwayMinutes`, clamped to 1–60 when read (default 30).
     #[test]
     fn away_minutes_round_trip_and_clamp() {
-        let mut b = Behavior { away_minutes: 10, overlay_process_list: vec!["LosslessScaling".into()], ..Default::default() };
+        let mut b = Behavior { away_minutes: 15, overlay_process_list: vec!["LosslessScaling".into()], ..Default::default() };
         let text = serde_json::to_string(&b).unwrap();
-        assert!(text.contains(r#""AwayMinutes":10"#) && text.contains(r#""OverlayProcessList":["LosslessScaling"]"#), "{text}");
-        assert_eq!(b.away_ms(), 600_000);
+        assert!(text.contains(r#""AwayMinutes":15"#) && text.contains(r#""OverlayProcessList":["LosslessScaling"]"#), "{text}");
+        assert_eq!(b.away_ms(), 900_000);
         b.away_minutes = 0;
         assert_eq!(b.away_ms(), 60_000);
         b.away_minutes = 999;
-        assert_eq!(b.away_ms(), 30 * 60_000);
+        assert_eq!(b.away_ms(), 60 * 60_000);
         let old = Config::default();
         let mut new = old.clone();
-        new.behavior.away_minutes = 3;
-        assert_eq!(new.switch_diff(&old), ["away after 5 -> 3 min"]);
-        assert!(new.summary().contains("sleep watch on (3 min)"));
+        new.behavior.away_minutes = 15;
+        new.behavior.media_keeps_active = false;
+        assert_eq!(new.switch_diff(&old), ["media keeps active on -> off", "away after 30 -> 15 min"]);
+        assert!(new.summary().contains("sleep watch on (15 min, media keeps active off)"));
     }
 
     /// #115 #296 #294: stored under their own keys, the zoom is clamped, and the window minimum grows with the zoom but
@@ -769,7 +774,8 @@ mod tests {
         let c: Config = serde_json::from_str(r#"{"General":{"Theme":1}}"#).unwrap();
         assert!(c.reminders.is_empty(), "a 1.x config (no key) has no reminders");
         assert!(c.behavior.is_sleep_watch);
-        assert_eq!(c.behavior.away_ms(), 5 * 60 * 1000, "a 1.x config (no key) keeps the 5 min away rule");
+        assert_eq!(c.behavior.away_ms(), 30 * 60 * 1000, "missing AwayMinutes defaults to 30 min");
+        assert!(c.behavior.media_keeps_active, "missing MediaKeepsActive defaults to true");
         assert!(c.behavior.overlay_process_list.is_empty());
         assert!(c.general.hide_ignored_in_stats, "a 1.x config (no key) hides ignored apps from statistics");
         assert!(c.general.show_tray_icon, "a 1.x config (no key) keeps the tray icon");

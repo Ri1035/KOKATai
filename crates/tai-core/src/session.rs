@@ -17,8 +17,8 @@ use chrono::{Duration, NaiveDateTime};
 
 use crate::titles::{Span, TitleTrack, WindowTitle};
 
-/// Default away time (`Behavior.AwayMinutes` = 5); the engine uses [`Engine::set_away_ms`].
-pub const AWAY_AFTER_MS: u64 = 5 * 60 * 1000;
+/// Default away / still threshold (`Behavior.AwayMinutes` = 30); the engine uses [`Engine::set_away_ms`].
+pub const AWAY_AFTER_MS: u64 = 30 * 60 * 1000;
 pub const AUDIO_AWAY_AFTER: i64 = 2 * 60 * 60;
 pub const FLUSH_EVERY_SECS: i64 = 60;
 /// Idle this long at a flush point: the flushed segment ends at the last input instead of now.
@@ -100,25 +100,36 @@ pub enum State {
 struct Current {
     process: String,
     exe_path: String,
+    /// When this foreground session opened (never moved by periodic flushes; bounds retroactive still time).
+    opened: NaiveDateTime,
     start: NaiveDateTime,
     /// Idle ticks with sound since `start`, less the silent ones after them (see [`SOUND_TICKS`]).
     heard: u32,
     titles: Option<TitleTrack>,
 }
 
+#[derive(Debug, Clone)]
+struct StillSpan {
+    process: String,
+    exe_path: String,
+    start: NaiveDateTime,
+}
+
 #[derive(Debug)]
 pub struct Engine {
-    /// No input for this long = away (see [`Engine::set_away_ms`]).
+    /// No input for this long = still / away (see [`Engine::set_away_ms`]).
     away_ms: u64,
     current: Option<Current>,
+    still_open: Option<StillSpan>,
+    still_out: Vec<Segment>,
     last_tick: Option<NaiveDateTime>,
     away: bool,
     locked: bool,
     paused: bool,
     audio_since: Option<NaiveDateTime>,
-    /// Start of the current Away / Locked / Paused stretch (the moment nothing is counted from), None while counting.
+    /// Start of the current Away / Locked / Paused stretch (for the browser web gate), None while actively counting.
     asleep_since: Option<NaiveDateTime>,
-    /// Idle time was last written up to this moment (sound or full screen); an away stretch never starts before it.
+    /// Idle time was last kept active up to this moment (sound or full screen); a still stretch never starts before it.
     idle_counted_to: Option<NaiveDateTime>,
     /// Suspend gap `(last tick, this tick)` detected by the latest [`Engine::tick`].
     gap: Option<(NaiveDateTime, NaiveDateTime)>,
@@ -135,6 +146,8 @@ impl Default for Engine {
         Self {
             away_ms: AWAY_AFTER_MS,
             current: None,
+            still_open: None,
+            still_out: Vec::new(),
             last_tick: None,
             away: false,
             locked: false,
@@ -219,6 +232,11 @@ impl Engine {
         std::mem::take(&mut self.titles)
     }
 
+    /// Finished still (unattended window-open) segments since the last call. Always a subset of total segments.
+    pub fn take_still(&mut self) -> Vec<Segment> {
+        std::mem::take(&mut self.still_out)
+    }
+
     fn add_titles(&mut self, process: &str, spans: Vec<Span>) {
         self.titles.extend(spans.into_iter().map(|(a, b, title)| TitleSpan {
             process: process.to_string(),
@@ -239,7 +257,9 @@ impl Engine {
         let mut stopped = o.now;
         if let Some(last) = self.last_tick {
             if (o.now - last).num_seconds() > SUSPEND_GAP_SECS && !late || o.now < last {
-                self.close(last.min(o.now), &mut out);
+                let end = last.min(o.now);
+                self.close_still(end);
+                self.close(end, &mut out);
                 self.idle_counted_to = None;
                 if o.now > last {
                     self.gap = Some((last, o.now));
@@ -255,6 +275,7 @@ impl Engine {
         // 2. Paused by the user: close at the pause moment, then record nothing. Away/lock
         //    state is reset so resuming starts a fresh session from the resume tick.
         if o.paused {
+            self.close_still(stopped);
             self.close(stopped, &mut out);
             self.asleep_since.get_or_insert(stopped);
             self.paused = true;
@@ -265,8 +286,9 @@ impl Engine {
         }
         self.paused = false;
 
-        // 3. Lock screen.
+        // 3. Lock screen: ends both Total and Still cleanly; lock duration is tracked separately.
         if o.locked {
+            self.close_still(stopped);
             self.close(stopped, &mut out);
             self.asleep_since.get_or_insert(stopped);
             self.locked = true;
@@ -275,59 +297,79 @@ impl Engine {
         }
         self.locked = false;
 
-        // 4. Away detection. A D3D full-screen app (exclusive full-screen game) keeps an active session from going
-        //    away; once away, only input ends the stretch.
-        if o.sleep_watch && o.idle_ms >= self.away_ms && (self.away || !o.fullscreen) {
-            let away_now = if o.audio_playing {
+        // 4. Still / Away detection (three-time model):
+        //    Total window-open time keeps recording as long as a foreground window is open.
+        //    Once silent inactivity reaches `away_ms`, the stretch is ALSO classified as Still time
+        //    (Active = Total - Still), while media/fullscreen keep it Active when `audio_playing` / `fullscreen` are set.
+        let entering_or_in_still = if o.sleep_watch && o.idle_ms >= self.away_ms && (self.away || !o.fullscreen) {
+            if o.audio_playing {
                 let since = *self.audio_since.get_or_insert(o.now);
                 (o.now - since).num_seconds() >= AUDIO_AWAY_AFTER
             } else {
                 self.audio_since = None;
                 true
-            };
-            if away_now {
-                if !self.away {
-                    // Silent idle: drop the idle minutes. Audio for 2 h (C# rule): count up to now.
-                    let end = if o.audio_playing { o.now } else { o.now - idle_span(o.idle_ms) };
-                    self.close(end, &mut out);
-                    self.asleep_since.get_or_insert(self.idle_counted_to.map_or(end, |t| t.max(end)));
-                    self.away = true;
-                }
-                return out;
             }
         } else {
             self.audio_since = None;
+            false
+        };
+
+        let just_entered_still = entering_or_in_still && !self.away;
+        if entering_or_in_still {
+            if just_entered_still {
+                let raw_begin = if o.audio_playing { o.now } else { o.now - idle_span(o.idle_ms) };
+                let still_begin = self.idle_counted_to.map_or(raw_begin, |t| t.max(raw_begin));
+                self.asleep_since.get_or_insert(still_begin);
+                self.away = true;
+                if let Some(c) = &self.current {
+                    let begin = still_begin.max(c.opened).min(o.now);
+                    self.still_open = Some(StillSpan {
+                        process: c.process.clone(),
+                        exe_path: c.exe_path.clone(),
+                        start: begin,
+                    });
+                }
+            }
+        } else {
             if self.away {
-                // Back from away: start fresh from now.
+                self.close_still(o.now);
                 self.away = false;
             }
+            self.asleep_since = None;
         }
-        if self.away {
-            return out;
-        }
-        self.asleep_since = None;
 
-        // 5. Foreground app changes.
+        // 5. Foreground app changes (recorded for Total whether active or still; mirrored to Still while away).
         let fg = o.foreground.as_ref().filter(|f| f.trackable);
         match (&mut self.current, fg) {
             (Some(c), Some(f)) if c.process == f.process => match (&mut c.titles, &f.title) {
                 (Some(t), Some(title)) => t.see(o.now, title),
-                // switched on or off meanwhile
                 (t, title) => *t = title.clone().map(|title| TitleTrack::new(o.now, title)),
             },
             (_, f) => {
+                self.close_still(o.now);
                 self.close(o.now, &mut out);
                 if let Some(f) = f {
                     let titles = f.title.clone().map(|t| TitleTrack::new(o.now, t));
-                    self.current = Some(Current { process: f.process.clone(), exe_path: f.exe_path.clone(), start: o.now, heard: 0, titles });
+                    self.current = Some(Current {
+                        process: f.process.clone(),
+                        exe_path: f.exe_path.clone(),
+                        opened: o.now,
+                        start: o.now,
+                        heard: 0,
+                        titles,
+                    });
+                    if self.away {
+                        self.still_open = Some(StillSpan {
+                            process: f.process.clone(),
+                            exe_path: f.exe_path.clone(),
+                            start: o.now,
+                        });
+                    }
                 }
             }
         }
 
-        // 6. Periodic flush of long sessions. While the user is silently idle, flush only up
-        //    to the last input: if they turn out to be away, those seconds must not count (with a
-        //    1 min away time even a few idle seconds matter). Nothing is lost: the tail is in the next segment.
-        //    With lasting sound or a full-screen game the idle time is use, so it is written up to now.
+        // 6. Periodic flush of Total (every 60s up to now) and Still (while in Still state).
         let mut spans = None;
         if let Some(c) = &mut self.current {
             let idle = o.sleep_watch && o.idle_ms >= FLUSH_IDLE_MS;
@@ -339,26 +381,41 @@ impl Engine {
                 c.heard = c.heard.saturating_sub(1);
             }
             let sound = o.audio_playing && (o.idle_ms >= self.away_ms || c.heard >= SOUND_TICKS);
-            let end = if idle && !sound && !o.fullscreen { o.now - idle_span(o.idle_ms) } else { o.now };
-            let secs = (end - c.start).num_seconds();
-            if secs >= FLUSH_EVERY_SECS {
+            if idle && !self.away && (sound || o.fullscreen) {
+                self.idle_counted_to = Some(o.now);
+            }
+            let secs = (o.now - c.start).num_seconds();
+            if secs >= FLUSH_EVERY_SECS || (just_entered_still && secs > 0) {
                 out.push(Segment { process: c.process.clone(), exe_path: c.exe_path.clone(), start: c.start, seconds: secs });
-                c.start = end;
+                c.start = o.now;
                 c.heard = 0;
-                spans = c.titles.as_mut().map(|t| (c.process.clone(), t.cut(end, o.now, false)));
-                if idle && end == o.now {
-                    self.idle_counted_to = Some(end);
-                }
+                spans = c.titles.as_mut().map(|t| (c.process.clone(), t.cut(o.now, o.now, false)));
             }
         }
         if let Some((process, spans)) = spans {
             self.add_titles(&process, spans);
         }
+
+        if self.away {
+            if let Some(st) = &mut self.still_open {
+                let secs = (o.now - st.start).num_seconds();
+                if secs >= FLUSH_EVERY_SECS {
+                    self.still_out.push(Segment {
+                        process: st.process.clone(),
+                        exe_path: st.exe_path.clone(),
+                        start: st.start,
+                        seconds: secs,
+                    });
+                    st.start = o.now;
+                }
+            }
+        }
+
         // An app that is not recorded: what keeps the user from being away is use of the page in it all the same.
-        if self.current.is_none() && o.sleep_watch && o.idle_ms >= self.away_ms {
+        if self.current.is_none() && o.sleep_watch && !self.away && o.idle_ms >= self.away_ms {
             self.idle_counted_to = Some(o.now);
         }
-        if o.sleep_watch && o.idle_ms >= FLUSH_IDLE_MS {
+        if !self.away && o.sleep_watch && o.idle_ms >= FLUSH_IDLE_MS {
             let input = o.now - idle_span(o.idle_ms);
             self.settled = self.idle_counted_to.map_or(input, |t| t.max(input));
         }
@@ -368,8 +425,23 @@ impl Engine {
     /// End everything now (app exit / tracking stopped).
     pub fn finish(&mut self, now: NaiveDateTime) -> Vec<Segment> {
         let mut out = Vec::new();
+        self.close_still(now);
         self.close(now, &mut out);
         out
+    }
+
+    fn close_still(&mut self, end: NaiveDateTime) {
+        if let Some(st) = self.still_open.take() {
+            let secs = (end - st.start).num_seconds();
+            if secs > 0 {
+                self.still_out.push(Segment {
+                    process: st.process,
+                    exe_path: st.exe_path,
+                    start: st.start,
+                    seconds: secs,
+                });
+            }
+        }
     }
 
     fn close(&mut self, end: NaiveDateTime, out: &mut Vec<Segment>) {
@@ -571,27 +643,33 @@ mod tests {
     }
 
     #[test]
-    fn away_excludes_idle_minutes() {
+    fn away_marks_still_while_total_keeps_window_open_time() {
         let mut e = Engine::new();
+        e.set_away_ms(5 * 60_000);
         e.tick(&obs("10:00:00", Some("a")));
-        // At 10:10:00 the user has been idle since 10:04:00 (6 min).
-        let mut o = obs("10:10:00", Some("a"));
-        o.idle_ms = 6 * 60 * 1000;
-        // feed intermediate ticks so it isn't treated as a suspend gap
-        let mut segs = run(&mut e, "10:00:01", 599, |ob, i| {
-            ob.foreground = Some(Observed { process: "a".into(), exe_path: "x".into(), trackable: true, title: None });
-            // idle grows from 10:04:00 onwards
-            let elapsed_since_4 = (i + 1) - 240;
-            ob.idle_ms = if elapsed_since_4 > 0 { elapsed_since_4 as u64 * 1000 } else { 0 };
-        });
-        segs.extend(e.tick(&o));
+        // Feed 10:00:01..10:09:59: active until 10:04:00 (240s), then silent idle from 10:04:00 onwards.
+        let mut segs = Vec::new();
+        let mut still = Vec::new();
+        for i in 1..=600i64 {
+            let mut ob = obs("10:00:00", Some("a"));
+            ob.now += Duration::seconds(i);
+            ob.idle_ms = if i > 240 { (i - 240) as u64 * 1000 } else { 0 };
+            segs.extend(e.tick(&ob));
+            still.extend(e.take_still());
+        }
         assert_eq!(e.state(), State::Away);
-        // counted only 10:00:00 -> 10:04:00
-        assert_eq!(total(&segs, "a"), 240);
-        // input again: resumes from now
-        e.tick(&obs("10:10:01", Some("a")));
-        let s = e.finish(t("10:10:11"));
-        assert_eq!(total(&s, "a"), 10);
+        // input returns at 10:10:01, then active for 10s
+        segs.extend(e.tick(&obs("10:10:01", Some("a"))));
+        still.extend(e.take_still());
+        assert_eq!(e.state(), State::Tracking);
+        segs.extend(e.finish(t("10:10:11")));
+        still.extend(e.take_still());
+        // Total window open: 10:00:00 -> 10:10:11 = 611s
+        // Still: 10:04:00 -> 10:10:01 = 361s
+        // Active = Total - Still = 250s (240s before + 10s after)
+        assert_eq!(total(&segs, "a"), 611);
+        assert_eq!(total(&still, "a"), 361);
+        assert_eq!(total(&segs, "a") - total(&still, "a"), 250);
     }
 
     /// Short idle (reading, under 5 min) counts in full, even across flush points.
@@ -612,27 +690,13 @@ mod tests {
     #[test]
     fn fractions_of_idle_seconds_are_not_lost() {
         let mut e = Engine::new();
-        e.tick(&obs("10:00:00", Some("a")));
-        for i in 1..70 {
-            let mut o = obs("10:00:00", Some("a"));
-            o.now += Duration::seconds(i);
-            o.idle_ms = 60_000; // never a full minute up to the last input
-            assert!(e.tick(&o).is_empty());
-        }
-        let mut o = obs("10:01:10", Some("a"));
-        o.idle_ms = 5_400;
-        let s = e.tick(&o);
-        assert_eq!((s[0].start, s[0].seconds), (t("10:00:00"), 64), "5.4 s without input count as 6");
-        let s = e.finish(t("10:01:20"));
-        assert_eq!((s[0].start, s[0].seconds), (t("10:01:04"), 16));
-
-        let mut e = Engine::new();
         let mut segs = run(&mut e, "10:00:00", 3600, |o, _| {
             app_a(o);
             o.idle_ms = 1_400;
         });
         segs.extend(e.finish(t("11:00:00")));
         assert_eq!(total(&segs, "a"), 3600);
+        assert_eq!(total(&e.take_still(), "a"), 0);
     }
 
     #[test]
@@ -741,6 +805,7 @@ mod tests {
     #[test]
     fn asleep_since_marks_away_lock_and_pause() {
         let mut e = Engine::new();
+        e.set_away_ms(5 * 60_000);
         e.tick(&obs("10:00:00", Some("a")));
         assert_eq!(e.asleep_since(), None);
         // away detected at 10:06:00 after 6 min without input -> stopped at 10:00:00
@@ -788,6 +853,7 @@ mod tests {
     #[test]
     fn time_is_settled_up_to_the_last_input() {
         let mut e = Engine::new();
+        e.set_away_ms(5 * 60_000);
         let mut at = |now: &str, idle: u64, sound: bool, f: fn(&mut Observation)| {
             let mut o = obs(now, Some("a"));
             (o.idle_ms, o.audio_playing) = (idle, sound);
@@ -804,10 +870,10 @@ mod tests {
         assert_eq!(at("10:08:10", 300_000, false, |_| {}), (t("10:08:10"), Some(t("10:03:10"))), "away");
         assert_eq!(at("10:09:00", 350_000, false, |_| {}), (t("10:09:00"), Some(t("10:03:10"))));
         assert_eq!(at("10:10:00", 0, false, |_| {}), (t("10:10:00"), None));
-        // a video: idle time that was written with its sound is settled
+        // a video: idle time kept active with sound is settled
         assert_eq!(at("10:16:00", 360_000, true, |_| {}), (t("10:16:00"), None));
-        assert_eq!(at("10:16:30", 390_000, true, |_| {}), (t("10:16:00"), None), "written at 10:16:00");
-        assert_eq!(at("10:16:40", 400_000, false, |_| {}), (t("10:16:40"), Some(t("10:16:00"))), "silent: away");
+        assert_eq!(at("10:16:30", 390_000, true, |_| {}), (t("10:16:30"), None), "active with sound");
+        assert_eq!(at("10:16:40", 400_000, false, |_| {}), (t("10:16:40"), Some(t("10:16:30"))), "silent: away");
         assert_eq!(at("10:20:00", 60_000, false, |o| o.sleep_watch = false), (t("10:20:00"), None), "nobody is ever away");
         assert_eq!(at("10:21:00", 30_000, false, |o| o.locked = true).0, t("10:21:00"));
         assert_eq!(at("10:22:00", 90_000, false, |o| o.paused = true).0, t("10:22:00"));
@@ -829,7 +895,7 @@ mod tests {
         assert_eq!(late(60_000, |o| o.locked = true), (30, Some(t("10:00:30"))));
         assert_eq!(late(60_000, |o| o.paused = true), (30, Some(t("10:00:30"))));
         assert_eq!(late(3_600_000, |o| o.locked = true), (10, Some(t("10:00:10"))), "never before the last look");
-        assert_eq!(late(60_000, |_| {}).0, 0, "not written yet");
+        assert_eq!(late(60_000, |_| {}).0, 90, "window remained open up to now");
     }
 
     /// The tracker itself was held up for a while: nobody slept, so nothing is cut out.
@@ -866,15 +932,18 @@ mod tests {
         let mut e = Engine::new();
         assert_eq!(e.away_ms(), AWAY_AFTER_MS);
         e.set_away_ms(60_000);
-        // idle from 10:00:10; with a 1 min away time it is away at 10:01:10, counted up to the last input
+        // idle from 10:00:10; with a 1 min away time it enters still at 10:01:10
         let mut segs = run(&mut e, "10:00:00", 71, |o, i| {
             app_a(o);
             o.idle_ms = if i > 10 { ((i - 10) * 1000) as u64 } else { 0 };
         });
         assert_eq!(e.state(), State::Away);
         segs.extend(e.finish(t("10:01:11")));
-        assert_eq!(total(&segs, "a"), 10);
-        // 3 min of silence under a 10 min away time: still counting, in full
+        let still = e.take_still();
+        assert_eq!(total(&segs, "a"), 71);
+        assert_eq!(total(&still, "a"), 61);
+        assert_eq!(total(&segs, "a") - total(&still, "a"), 10);
+        // 3 min of silence under a 10 min away time: still active, 0 still
         let mut e = Engine::new();
         e.set_away_ms(10 * 60_000);
         let mut segs = run(&mut e, "10:00:00", 400, |o, i| {
@@ -882,16 +951,18 @@ mod tests {
             o.idle_ms = if i >= 100 { ((i - 100) * 1000) as u64 } else { 0 };
         });
         assert_eq!(e.state(), State::Tracking, "6.6 min idle < 10 min");
-        // input again at 10:06:40: everything counts
+        // input again at 10:06:40: everything counts as active
         segs.extend(e.tick(&obs("10:06:40", Some("a"))));
         segs.extend(e.finish(t("10:06:40")));
         assert_eq!(total(&segs, "a"), 400);
+        assert_eq!(total(&e.take_still(), "a"), 0);
     }
 
-    /// #99: a D3D full-screen game keeps counting without keyboard / mouse input; it does not end an away stretch.
+    /// #99: a D3D full-screen game keeps counting as Active without keyboard / mouse input; it does not end a still stretch.
     #[test]
     fn fullscreen_game_is_never_judged_away() {
         let mut e = Engine::new();
+        e.set_away_ms(5 * 60_000);
         let mut segs = run(&mut e, "10:00:00", 900, |o, i| {
             app_a(o);
             o.idle_ms = (i * 1000) as u64;
@@ -900,10 +971,12 @@ mod tests {
         assert_eq!(e.state(), State::Tracking);
         segs.extend(e.finish(t("10:15:00")));
         assert_eq!(total(&segs, "a"), 900, "flushed every minute up to now, nothing dropped");
+        assert_eq!(total(&e.take_still(), "a"), 0);
         assert!(segs.len() >= 14);
 
-        // already away (not full screen), then a full-screen app shows up: still away until input
+        // already away (not full screen), then a full-screen app shows up: stays still until input
         let mut e = Engine::new();
+        e.set_away_ms(5 * 60_000);
         run(&mut e, "10:00:00", 400, |o, i| {
             app_a(o);
             o.idle_ms = (i * 1000) as u64;
@@ -912,7 +985,7 @@ mod tests {
         let mut o = obs("10:06:40", Some("a"));
         o.idle_ms = 400_000;
         o.fullscreen = true;
-        assert!(e.tick(&o).is_empty());
+        e.tick(&o);
         assert_eq!(e.state(), State::Away);
     }
 
@@ -984,8 +1057,8 @@ mod tests {
     #[test]
     fn window_times_while_idle() {
         let since = |from: i64, to: i64| move |i: i64| if i > from && i < to { (i - from) as u64 * 1000 } else { 0 };
-        // away after a minute: what came up after the last input does not count
-        assert_eq!(titled(&letters("A120 B80"), 60_000, since(100, 999)), (100, "A100".into()));
+        // Total keeps recording window-open time (and matching window titles) while still tracks the idle portion.
+        assert_eq!(titled(&letters("A120 B80"), 60_000, since(100, 999)), (200, "A120 B80".into()));
         assert_eq!(titled(&letters("A120 B80"), 300_000, since(100, 150)), (200, "A120 B80".into()));
     }
 
@@ -1161,8 +1234,8 @@ mod tests {
         assert_eq!(total(&segs, "game"), 900);
     }
 
-    /// A video under a long away time is written every minute, not only once the away time is reached, and stays
-    /// counted when it ends before that.
+    /// A video under a long away time stays Active while sound plays; once silence exceeds away_ms, only the silent
+    /// portion becomes Still while Total reflects full window-open time.
     #[test]
     fn sound_before_the_away_time_is_written_as_it_plays() {
         let mut e = Engine::new();
@@ -1175,15 +1248,19 @@ mod tests {
         };
         let mut segs = run(&mut e, "10:00:00", 600, playing);
         assert!(segs.len() >= 8 && total(&segs, "a") >= 530, "{} segments, {} s", segs.len(), total(&segs, "a"));
-        // silence from 10:20:00: away at 10:30:00, the video stays, the silent minutes do not count
+        // silence from 10:20:00: still at 10:30:00; Active stays ~1200s (video), Still is ~600s (silence).
         segs.extend(run(&mut e, "10:10:00", 1201, |o, i| playing(o, i + 600)));
         assert_eq!(e.state(), State::Away);
-        let counted = total(&segs, "a");
-        assert!((1140..=1200).contains(&counted), "{counted}");
-        assert_eq!(e.asleep_since(), Some(t("10:00:00") + Duration::seconds(counted)), "browser time is cut at the same moment");
+        segs.extend(e.finish(t("10:30:01")));
+        let tot = total(&segs, "a");
+        let stl = total(&e.take_still(), "a");
+        let active = tot - stl;
+        assert_eq!(tot, 1801);
+        assert!((1190..=1205).contains(&active), "active={active}, still={stl}");
+        assert!(e.asleep_since().is_some());
     }
 
-    /// Notification sounds (3 s every half minute, 60 s in all) while silently idle add nothing.
+    /// Notification sounds (3 s every half minute, 60 s in all) while silently idle do not keep the session Active.
     #[test]
     fn short_sounds_do_not_count_idle_minutes() {
         let mut e = Engine::new();
@@ -1196,6 +1273,9 @@ mod tests {
         assert_eq!(e.state(), State::Away);
         assert_eq!(e.asleep_since(), Some(t("10:01:40")));
         segs.extend(e.finish(t("10:11:41")));
-        assert_eq!(total(&segs, "a"), 100);
+        let tot = total(&segs, "a");
+        let stl = total(&e.take_still(), "a");
+        assert_eq!(tot, 701);
+        assert_eq!(tot - stl, 100);
     }
 }

@@ -11,7 +11,7 @@ const NAMES = ["theme.name.light", "theme.name.dark", "theme.name.system"] as co
 const ICONS = ["sun", "moon", "monitor"] as const;
 
 const mode = computed(() => {
-  const t = state.config?.General.Theme ?? 2;
+  const t = state.config?.General.Theme ?? 0;
   return t === 0 || t === 1 ? t : 2;
 });
 const next = computed(() => (mode.value + 1) % 3);

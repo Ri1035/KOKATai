@@ -360,7 +360,9 @@ mod tests {
             let now = ndt("10:00:00");
             let shared = shared_mem();
             shared.hold_pages();
-            Self { shared, engine: Engine::new(), now, input: now, sound: false, ignored: false, page: Some(now), every_minute }
+            let mut engine = Engine::new();
+            engine.set_away_ms(5 * 60_000);
+            Self { shared, engine, now, input: now, sound: false, ignored: false, page: Some(now), every_minute }
         }
 
         fn send(&mut self, end: NaiveDateTime) {

@@ -17,17 +17,21 @@ function summaryText(r: CategoryImport): string {
     .join("\n");
 }
 
-/** Preview and apply built-in starter categories and rules. Returns true when changes were committed. */
-export async function runStarterCategories(): Promise<boolean> {
+/** Preview and apply built-in 5-category starter rules. `overwrite`: also re-classify existing categorized items. */
+export async function runStarterCategories(overwrite = false): Promise<boolean> {
   try {
-    const preview = await api.applyStarterCategories(true);
+    const preview = await api.applyStarterCategories(true, overwrite);
     if (!(preview.categories || preview.rules || preview.apps || preview.sites)) {
       toast(t("cats.starter.nothing"));
       return false;
     }
-    const ok = await confirm(t("cats.starter.ask"), summaryText(preview), { ok: t("cats.starter.apply") });
+    const ok = await confirm(
+      t(overwrite ? "cats.starter.askOverwrite" : "cats.starter.ask"),
+      summaryText(preview),
+      { ok: t("cats.starter.apply") },
+    );
     if (!ok) return false;
-    await api.applyStarterCategories(false);
+    await api.applyStarterCategories(false, overwrite);
     await loadCategories();
     state.tick++;
     toast(t("cats.starter.done"));

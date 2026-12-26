@@ -20,28 +20,36 @@ use crate::tracker::Shared;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Write {
     App(Segment),
+    /// Unattended window-open still time (subset of `App` total).
+    Still(Segment),
     /// Time of an app that is linked to the one in front.
     Link { process: String, start: NaiveDateTime, seconds: i64 },
     /// After the time of their apps, which limits them.
     Titles(Vec<TitleSpan>),
     Page { url: String, title: String, start: NaiveDateTime, seconds: i64 },
+    /// Off-screen duration (`"locked" | "sleep" | "off"`).
+    SystemState { kind: &'static str, start: NaiveDateTime, seconds: i64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     App,
+    Still,
     Link,
     Titles,
     Page,
+    SystemState,
 }
 
 impl Write {
     fn kind(&self) -> Kind {
         match self {
             Write::App(_) => Kind::App,
+            Write::Still(_) => Kind::Still,
             Write::Link { .. } => Kind::Link,
             Write::Titles(_) => Kind::Titles,
             Write::Page { .. } => Kind::Page,
+            Write::SystemState { .. } => Kind::SystemState,
         }
     }
 
@@ -49,9 +57,11 @@ impl Write {
     fn what(&self) -> String {
         match self {
             Write::App(s) => s.process.clone(),
+            Write::Still(s) => format!("still {}", s.process),
             Write::Link { process, .. } => format!("link {process}"),
             Write::Titles(_) => "window titles".into(),
             Write::Page { url, .. } => format!("web {}", crate::url::domain(url)),
+            Write::SystemState { kind, .. } => format!("state {kind}"),
         }
     }
 
@@ -60,7 +70,7 @@ impl Write {
         match self {
             Write::App(s) => s.seconds,
             Write::Page { seconds, .. } => *seconds,
-            Write::Link { .. } | Write::Titles(_) => 0,
+            Write::Still(_) | Write::Link { .. } | Write::Titles(_) | Write::SystemState { .. } => 0,
         }
     }
 }
@@ -95,7 +105,7 @@ pub(crate) struct Pending {
     /// Something new came since the last round.
     fresh: bool,
     /// By [`Kind`]: since when not one of it works although other writes do.
-    broken: [Option<Instant>; 4],
+    broken: [Option<Instant>; 6],
     /// Longest time for one round: a tick must not take too long.
     round: Duration,
     log: Throttle,
@@ -103,7 +113,7 @@ pub(crate) struct Pending {
 
 impl Default for Pending {
     fn default() -> Self {
-        Self { queue: VecDeque::new(), trouble: None, fresh: false, broken: [None; 4], round: Duration::from_secs(5), log: Throttle::new(LOG_EVERY, 6) }
+        Self { queue: VecDeque::new(), trouble: None, fresh: false, broken: [None; 6], round: Duration::from_secs(5), log: Throttle::new(LOG_EVERY, 6) }
     }
 }
 
@@ -174,7 +184,7 @@ impl Pending {
         let (mut i, mut written, mut all) = (0, 0, false);
         // By place in the queue.
         let mut failed: Vec<(usize, anyhow::Error)> = Vec::new();
-        let mut fails = [0; 4];
+        let mut fails = [0; 6];
         let tries = if now_or_never { LAST_TRIES } else { TRIES };
         let mut app_waits = false;
         while i < self.queue.len() && !all {
@@ -183,8 +193,8 @@ impl Pending {
             if !now_or_never && started.elapsed() > self.round {
                 break;
             }
-            // Window titles are limited by the time of their app: not before that.
-            let early = !now_or_never && (w.next.is_some_and(|t| now < t) || kind == Kind::Titles && app_waits);
+            // Window titles and still segments are limited by the time of their app: not before that.
+            let early = !now_or_never && (w.next.is_some_and(|t| now < t) || matches!(kind, Kind::Titles | Kind::Still) && app_waits);
             if early || fails[kind as usize] >= tries {
                 app_waits |= kind == Kind::App;
                 i += 1;
@@ -317,11 +327,17 @@ impl Shared {
                     db.record_app_duration(&s.process, s.seconds, s.start)?;
                 }
             }
+            Write::Still(s) => {
+                if !s.process.is_empty() && s.seconds > 0 {
+                    db.record_still_duration(&s.process, s.seconds, s.start)?;
+                }
+            }
             Write::Link { process, start, seconds } => {
                 db.record_link_duration(process, *seconds, *start)?;
             }
             Write::Titles(spans) => db.record_title_spans(spans)?,
             Write::Page { url, title, start, seconds } => db.record_web_duration(url, title, *seconds, *start)?,
+            Write::SystemState { kind, start, seconds } => db.record_system_state(kind, *seconds, *start)?,
         }
         Ok(())
     }

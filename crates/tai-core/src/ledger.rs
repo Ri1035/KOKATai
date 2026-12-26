@@ -198,6 +198,18 @@ pub(crate) fn clear_slots(tx: &Connection, items: Items, r: DateRange) -> Result
     if let Some(n) = crate::title_store::clear_title_rows(tx, items, r)? {
         out.push(("TitleHourLogModels", n));
     }
+    if let Some(cond) = items.sql(SlotItem::App, "AppModelID") {
+        let n = tx.execute(&format!("DELETE FROM StillHourLogModels WHERE {cond}{}", range_sql("DataTime", r)), [])?;
+        if n > 0 {
+            out.push(("StillHourLogModels", n));
+        }
+    }
+    if matches!(items, Items::All) {
+        let n = tx.execute(&format!("DELETE FROM SystemStateLogModels WHERE 1{}", range_sql("DataTime", r)), [])?;
+        if n > 0 {
+            out.push(("SystemStateLogModels", n));
+        }
+    }
     clear_ledger(tx, items, r)?;
     Ok(out)
 }
@@ -393,7 +405,7 @@ mod tests {
         let mut s = c
             .prepare(
                 "SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) p
-                 WHERE m.type='table' AND p.name IN ('AppModelID','UrlId') AND m.name NOT IN ('WindowTitleModels','TitleHourLogModels') ORDER BY 1",
+                 WHERE m.type='table' AND p.name IN ('AppModelID','UrlId') AND m.name NOT IN ('WindowTitleModels','TitleHourLogModels','StillHourLogModels') ORDER BY 1",
             )
             .unwrap();
         let found: Vec<String> = s.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();

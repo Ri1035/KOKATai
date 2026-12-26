@@ -1,7 +1,7 @@
 //! Category files (#207): the categories with their rules and folders, and what is sorted into them, as JSON to carry to
 //! another computer. No recorded time. Importing only adds, see `cat_add.rs`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cat_add::{folders_of, Adder, NewCategory, COLORS};
 use crate::db::Db;
-use crate::rules::{category_for, RuleKind};
+use crate::rules::{category_for, RuleKind, RuleSet};
 use crate::{site_share, url, web};
 
 const FORMAT: &str = "tai-categories";
@@ -313,112 +313,227 @@ struct StarterSpec {
     en: &'static str,
     color: &'static str,
     icon: &'static str,
+    /// Legacy v2.0/v2.1 starter category names (zh & en) that consolidate into this 5-category bucket on overwrite.
+    legacy: &'static [&'static str],
     rules: &'static [&'static str],
 }
 
+/// 5 streamlined default App categories covering local workstation + mainstream CN/Global desktop software.
 const STARTER_APP_CATS: &[StarterSpec] = &[
     StarterSpec {
-        zh: "开发",
-        en: "Development",
+        zh: "开发与 AI",
+        en: "Dev & AI",
         color: "#5886f2",
         icon: "emoji:1",
+        legacy: &["开发", "Development"],
         rules: &[
-            "code*", "cursor*", "windsurf*", "antigravity*", "trae*", "idea*", "pycharm*",
-            "webstorm*", "goland*", "clion*", "rider*", "devenv", "zed*", "kiro*",
-            "sublime_text", "notepad++", "windowsterminal", "wt", "powershell", "pwsh",
-            "cmd", "git*", "postman*", "apifox*", "docker*", "dbeaver*", "navicat*",
-            "fork", "deepseek*", "claude*", "koka*", "workbench*",
+            // IDEs, code editors & dev suites
+            "code*", "cursor*", "windsurf*", "antigravity*", "trae*", "*trae*", "idea*", "pycharm*",
+            "webstorm*", "goland*", "clion*", "rider*", "datagrip*", "phpstorm*", "rubymine*",
+            "androidstudio*", "studio64", "devenv", "zed*", "kiro*", "sublime_text", "notepad++",
+            "hx", "nvim*", "vim*", "gvim", "emacs*", "hbuilderx*", "devcpp*", "qtcreator*",
+            "wechatdevtools*", "*微信开发者工具*", "godot*", "unity*", "unrealeditor*",
+            // Terminals & SSH
+            "windowsterminal", "wt", "powershell", "pwsh", "cmd", "alacritty", "wezterm*",
+            "warp*", "tabby*", "mobaxterm*", "xshell*", "xftp*", "finalshell*", "electerm*",
+            "putty*", "winscp*", "termius*",
+            // Git, API, DB, containers & network debugging
+            "git*", "gh", "fork", "sourcetree*", "githubdesktop", "tortoisegit*",
+            "postman*", "apifox*", "hoppscotch*", "insomnia*", "bruno*",
+            "docker*", "orbstack*", "dbeaver*", "navicat*", "tableplus*", "heidisql*",
+            "datastudio*", "mongodbcompass*", "redis*", "wireshark*", "fiddler*", "charles*",
+            // AI agents & local LLM clients
+            "deepseek*", "claude*", "chatgpt*", "gemini*", "doubao*", "accio*", "qclaw*", "*qclaw*",
+            "workbuddy*", "hermes*", "cherry*", "chatbox*", "ollama*", "lmstudio*", "jan",
+            "anythingllm*", "todeskai*", "ima.copilot*", "wps 灵犀*", "amazon quick*",
+            "koka*", "workbench*",
         ],
     },
     StarterSpec {
-        zh: "浏览",
-        en: "Browser",
-        color: "#0097d2",
-        icon: "emoji:2",
-        rules: &[
-            "chrome", "msedge", "firefox", "brave", "arc", "vivaldi", "opera",
-            "ego*", "360se", "360chrome", "qqbrowser", "sogouexplorer",
-        ],
-    },
-    StarterSpec {
-        zh: "沟通",
-        en: "Communication",
-        color: "#37a643",
-        icon: "emoji:3",
-        rules: &[
-            "weixin", "wechat", "qq", "tim", "feishu", "lark", "dingtalk", "slack",
-            "discord", "telegram", "teams*", "ms-teams", "zoom*", "wemeet*",
-            "tencentmeeting*", "outlook", "thunderbird", "foxmail",
-        ],
-    },
-    StarterSpec {
-        zh: "办公",
-        en: "Office",
+        zh: "办公与创作",
+        en: "Work & Create",
         color: "#d36d00",
         icon: "emoji:4",
+        legacy: &["办公", "设计", "Office", "Design"],
         rules: &[
-            "wps*", "winword", "excel", "powerpnt", "onenote", "obsidian", "notion*",
-            "typora", "logseq", "xmind*", "visio", "acrobat", "foxit*", "sumatrapdf",
-            "notepad", "yuque*", "ticktick*",
+            // Office suites, docs, spreadsheets, presentations
+            "wps*", "et", "wpp", "winword", "excel", "powerpnt", "onenote", "msaccess", "mspub",
+            "visio", "winproj", "soffice*", "libreoffice*", "notepad",
+            // Notes, knowledge bases, PDF & research
+            "obsidian", "notion*", "typora", "logseq", "siyuan*", "joplin*", "evernote*", "yinxiang*",
+            "xmind*", "mindmaster*", "draw.io*", "acrobat", "foxit*", "sumatrapdf", "cajviewer*",
+            "zotero*", "mendeley*", "endnote*", "yuque*", "ticktick*", "dida*", "todoist*",
+            "anki*", "calibre*", "koodo*",
+            // Cloud storage
+            "baidunetdisk*", "aliyundrive*", "alipan*", "quark*", "115*", "onedrive", "dropbox*",
+            // Design, 3D, video, audio & creative tools
+            "photoshop*", "illustrator*", "indesign*", "lightroom*", "premiere*", "afterfx*",
+            "audition*", "animate*", "adobe media encoder*", "affinity*", "figma*", "sketch*",
+            "blender*", "cinema 4d*", "maya*", "3dsmax*", "zbrush*", "houdini*", "substance*",
+            "davinci*", "resolve", "jianying*", "*剪映*", "capcut*", "obs*", "streamlabs*",
+            "pixso*", "mastergo*", "aseprite", "krita", "gimp*", "inkscape*", "canva*",
+            "audacity", "fl64*", "ableton*", "reaper*", "cubase*", "logic*", "photos",
+            "*woc studio*",
         ],
     },
     StarterSpec {
-        zh: "设计",
-        en: "Design",
-        color: "#be62c4",
-        icon: "emoji:5",
+        zh: "浏览与沟通",
+        en: "Browser & Chat",
+        color: "#37a643",
+        icon: "emoji:3",
+        legacy: &["浏览", "沟通", "Browser", "Communication"],
         rules: &[
-            "photoshop", "illustrator", "figma*", "blender", "premiere*", "afterfx",
-            "davinci*", "jianying*", "capcut*", "obs*", "pixso*", "mastergo*",
-            "aseprite", "krita", "gimp*", "audacity",
+            // Web browsers
+            "chrome", "msedge", "firefox", "brave", "arc", "vivaldi", "opera*", "zen",
+            "ego*", "360se", "360chrome*", "qqbrowser", "sogouexplorer", "centbrowser*",
+            "thorium*", "waterfox*", "librewolf*", "floorp*", "yandex",
+            // Instant messaging, meetings & email
+            "weixin", "wechat*", "wxwork*", "qq", "tim", "feishu*", "lark*", "dingtalk*",
+            "slack", "discord*", "telegram*", "teams*", "ms-teams*", "zoom*", "wemeet*",
+            "tencentmeeting*", "skype*", "whatsapp*", "signal*", "line*",
+            "outlook*", "olk", "thunderbird", "foxmail", "mailmaster*", "spark*",
         ],
     },
     StarterSpec {
         zh: "影音娱乐",
-        en: "Media & Games",
+        en: "Games & Media",
         color: "#e15955",
         icon: "emoji:6",
+        legacy: &["影音娱乐", "娱乐", "Media & Games", "Entertainment"],
         rules: &[
-            "steam*", "epicgames*", "wegame*", "cloudmusic", "qqmusic", "spotify",
-            "potplayer*", "vlc", "mpv", "bilibili*", "douyu*", "huya*", "iqiyi*",
-            "youku*", "yuanshen*", "starrail*", "minecraft*",
+            // Game platforms, launchers, emulators & anti-cheat helpers
+            "steam*", "epicgames*", "wegame*", "battle.net*", "ubisoft*", "ead*", "gog*",
+            "playnite*", "riotclient*", "hyp", "*米哈游*", "mumu*", "*模拟器*",
+            "ldplayer*", "bluestacks*", "nox*", "nrc_launcher*", "df_launcher*", "*launcher*",
+            "zfgamebrowser*", "ace-*",
+            // Games & Unreal shipping executables
+            "*-win64-shipping", "*-win32-shipping", "*洛克王国*", "*三角洲*",
+            "zenless*", "yuanshen*", "genshin*", "starrail*", "honkai*", "wuthering*",
+            "deltaforce*", "minecraft*", "javaw", "roblox*", "league*", "valorant*",
+            "cs2", "dota2", "pubg*", "naraka*", "b1-win64-shipping", "eldenring",
+            "cyberpunk2077", "bg3*", "palworld*", "terraria", "stardew*", "hades*",
+            // Music, video players & live streaming
+            "cloudmusic*", "qqmusic*", "kugou*", "kuwo*", "spotify*", "applemusic*", "foobar2000*",
+            "yesplaymusic*", "lx-music*", "potplayer*", "vlc", "mpv", "iina*", "mpc-*", "kodi*",
+            "bilibili*", "douyu*", "huya*", "iqiyi*", "youku*", "qqlive*", "tenvideo*", "douyin*",
         ],
     },
     StarterSpec {
-        zh: "工具",
-        en: "Utilities",
+        zh: "系统与工具",
+        en: "System & Tools",
         color: "#00a388",
         icon: "emoji:7",
+        legacy: &["工具", "系统", "Utilities", "System"],
         rules: &[
-            "explorer", "taskmgr", "systemsettings", "everything", "snipaste", "pixpin",
-            "sharex", "7zfm", "winrar", "bandizip", "clash*", "v2ray*", "mihomo*",
-            "flclash*", "sing-box*", "utools*", "powertoys*", "listary*", "kokatai",
+            // Windows shell, settings & system utilities
+            "explorer", "taskmgr", "systemsettings", "control", "mmc", "regedit", "perfmon",
+            "winstore*", "screenclipping*", "snippingtool*", "mspaint", "calc*", "time",
+            "kokatai", "tai",
+            // Search, launcher, clipboard & screenshot tools
+            "everything*", "snipaste", "pixpin", "sharex", "flameshot*", "utools*",
+            "powertoys*", "listary*", "wox*", "flow.launcher*", "ditto*", "copyq*",
+            "quicklook*", "seer*", "spacesniffer*", "wiztree*", "treesize*",
+            // Archives, downloaders & uninstallers
+            "7zfm", "7zg", "winrar", "bandizip*", "peazip*", "thunder*", "*迅雷*",
+            "motrix*", "idm*", "fdm*", "qbittorrent*", "aria2*", "neatdm*",
+            "geek*", "bcuninstaller*", "hibitsuninstaller*", "dism++*",
+            // Proxy & networking
+            "clash*", "v2ray*", "mihomo*", "flclash*", "sing-box*", "hiddify*", "nekoray*",
+            "shadowsocks*", "tailscale*", "zerotier*", "wireguard*",
+            // Remote desktop & virtualization
+            "gameviewer*", "*uu远程*", "todesk*", "sunlogin*", "oray*", "anydesk*", "teamviewer*",
+            "rustdesk*", "parsec*", "moonlight*", "mstsc", "msrdc", "vmde*", "vmware*", "virtualbox*",
+            // Security, input methods & hardware drivers
+            "hrupdate*", "hips*", "sysclean*", "leakrepair*", "*火绒*", "360tray*", "qqpctray*",
+            "ifly*", "*讯飞*", "sogou*", "rime*", "weasel*",
+            "nvidia*", "nvcontainer*", "amd*", "radeon*", "lghub*", "logi*", "razer*",
+            "armourycrate*", "legion*", "tubawinui*", "hwinfo*", "cpuz*", "gpuz*", "msiafterburner*",
+            "un_a", "un", "*setup*", "*installer*",
         ],
     },
 ];
 
+/// 5 streamlined default Website categories; every domain uses `*.domain` so root and all subdomains match.
 const STARTER_SITE_CATS: &[StarterSpec] = &[
     StarterSpec {
         zh: "开发与 AI",
         en: "Dev & AI",
         color: "#5886f2",
         icon: "emoji:1",
+        legacy: &["开发与 AI", "Dev & AI"],
         rules: &[
-            "github.com", "gitlab.com", "stackoverflow.com", "npmjs.com", "crates.io",
-            "docs.rs", "developer.mozilla.org", "vercel.com", "cloudflare.com",
-            "juejin.cn", "csdn.net", "cnblogs.com", "v2ex.com", "huggingface.co",
-            "chatgpt.com", "openai.com", "claude.ai", "gemini.google.com",
-            "aistudio.google.com", "deepseek.com", "localhost", "127.0.0.1",
+            // Code hosting, docs, package registries & dev communities
+            "*.github.com", "*.github.io", "*.githubusercontent.com", "*.gitlab.com", "*.gitee.com",
+            "*.bitbucket.org", "*.stackoverflow.com", "*.stackexchange.com", "*.npmjs.com",
+            "*.pypi.org", "*.crates.io", "*.docs.rs", "*.pkg.go.dev", "*.developer.mozilla.org",
+            "*.w3schools.com", "*.juejin.cn", "*.csdn.net", "*.cnblogs.com", "*.segmentfault.com",
+            "*.oschina.net", "*.v2ex.com", "*.linux.do", "*.leetcode.cn", "*.leetcode.com",
+            "*.nowcoder.com", "*.luogu.com.cn", "*.codepen.io", "*.codesandbox.io", "*.stackblitz.com",
+            "*.replit.com", "*.p5js.org", "*.htmlonline.org",
+            // Cloud & hosting platforms
+            "*.vercel.com", "*.netlify.com", "*.cloudflare.com", "*.pages.dev", "*.workers.dev",
+            "*.aliyun.com", "*.cloud.tencent.com", "*.huaweicloud.com", "*.volcengine.com",
+            "*.aws.amazon.com", "*.azure.com", "*.console.cloud.google.com", "*.railway.app", "*.render.com",
+            // AI assistants, models & developer platforms
+            "*.huggingface.co", "*.modelscope.cn", "*.kaggle.com", "*.colab.research.google.com",
+            "*.chatgpt.com", "*.openai.com", "*.claude.ai", "*.anthropic.com", "*.gemini.google.com",
+            "*.aistudio.google.com", "*.antigravity.google.com", "*.deepseek.com", "*.doubao.com",
+            "*.doubao.link", "*.kimi.com", "*.moonshot.cn", "*.grok.com", "*.x.ai", "*.perplexity.ai",
+            "*.poe.com", "*.coze.cn", "*.coze.com", "*.tongyi.aliyun.com", "*.qwen.ai",
+            "*.yuanbao.tencent.com", "*.hunyuan.tencent.com", "*.chatglm.cn", "*.zhipuai.cn",
+            "*.minimax.io", "*.hailuoai.com", "*.trae.cn", "*.trae.ai", "*.cursor.com",
+            "*.workbuddy.cn", "*.noedgeai.com", "*.antdigital.com",
+            // Local dev servers
+            "localhost", "127.0.0.1", "0.0.0.0",
+        ],
+    },
+    StarterSpec {
+        zh: "学习与办公",
+        en: "Study & Work",
+        color: "#d36d00",
+        icon: "emoji:4",
+        legacy: &["办公与文档", "Docs & Cloud"],
+        rules: &[
+            // Education, MOOCs & academic research
+            "*.edu.cn", "*.edu", "*.chaoxing.com", "*.icourse163.org", "*.xuetangx.com",
+            "*.zhihuishu.com", "*.coursera.org", "*.edx.org", "*.udemy.com", "*.khanacademy.org",
+            "*.cnki.net", "*.wanfangdata.com.cn", "*.cqvip.com", "*.scholar.google.com",
+            "*.arxiv.org", "*.pubmed.ncbi.nlm.nih.gov", "*.researchgate.net", "*.semanticscholar.org",
+            "*.pubscholar.cn", "*.superlib.com", "*.sciencedirect.com", "*.springer.com",
+            "*.ieee.org", "*.acm.org", "*.overleaf.com", "*.kaiyi.cool",
+            // Docs, collaboration, project management & mail
+            "*.docs.google.com", "*.drive.google.com", "*.sheets.google.com", "*.slides.google.com",
+            "*.mail.google.com", "*.calendar.google.com", "*.one.google.com",
+            "*.outlook.live.com", "*.outlook.office.com", "*.office.com", "*.microsoft365.com",
+            "*.sharepoint.com", "*.mail.qq.com", "*.mail.163.com", "*.mail.126.com",
+            "*.notion.so", "*.notion.site", "*.yuque.com", "*.kdocs.cn", "*.wps.cn",
+            "*.feishu.cn", "*.larksuite.com", "*.dingtalk.com", "*.docs.qq.com", "*.shimo.im",
+            "*.wolai.com", "*.flowus.cn", "*.mubu.com", "*.processon.com", "*.boardmix.cn",
+            "*.miro.com", "*.trello.com", "*.linear.app", "*.jira.com", "*.atlassian.net",
+            // Translation & cloud drives
+            "*.deepl.com", "*.fanyi.baidu.com", "*.translate.google.com", "*.youdao.com",
+            "*.pan.baidu.com", "*.alipan.com", "*.pan.quark.cn", "*.123pan.com", "*.123912.com",
+            "*.dropbox.com", "*.onedrive.live.com",
         ],
     },
     StarterSpec {
         zh: "检索与资讯",
-        en: "Search & Info",
+        en: "Search & News",
         color: "#0097d2",
         icon: "emoji:2",
+        legacy: &["检索与资讯", "Search & Info"],
         rules: &[
-            "google.com", "bing.com", "baidu.com", "duckduckgo.com", "wikipedia.org",
-            "zhihu.com", "36kr.com", "sspai.com", "news.ycombinator.com",
+            // Search engines & wikis
+            "*.google.com", "*.bing.com", "*.baidu.com", "*.duckduckgo.com", "*.sogou.com",
+            "*.so.com", "*.yandex.com", "*.wikipedia.org", "*.baike.baidu.com", "*.moegirl.org.cn",
+            "*.fgo.wiki", "*.hiwiki.org", "*.fandom.com", "*.wiki.biligame.com",
+            // Tech, news, Q&A & reading
+            "*.zhihu.com", "*.quora.com", "*.36kr.com", "*.sspai.com", "*.ithome.com",
+            "*.ifanr.com", "*.huxiu.com", "*.jiqizhixin.com", "*.qbitai.com", "*.news.ycombinator.com",
+            "*.techcrunch.com", "*.theverge.com", "*.arstechnica.com", "*.medium.com", "*.substack.com",
+            "*.toutiao.com", "*.thepaper.cn", "*.qq.com", "*.sina.com.cn", "*.163.com",
+            "*.sohu.com", "*.ifeng.com", "*.bbc.com", "*.reuters.com", "*.nytimes.com",
+            "*.mp.weixin.qq.com", "*.douban.com",
         ],
     },
     StarterSpec {
@@ -426,116 +541,242 @@ const STARTER_SITE_CATS: &[StarterSpec] = &[
         en: "Media & Social",
         color: "#e15955",
         icon: "emoji:6",
+        legacy: &["影音与社交", "视频影音", "Media & Social"],
         rules: &[
-            "bilibili.com", "youtube.com", "douyin.com", "tiktok.com", "twitch.tv",
-            "netflix.com", "weibo.com", "xiaohongshu.com", "reddit.com", "x.com",
-            "twitter.com", "music.163.com", "y.qq.com",
+            // Video & streaming
+            "*.bilibili.com", "*.youtube.com", "*.youtu.be", "*.douyin.com", "*.iesdouyin.com",
+            "*.tiktok.com", "*.kuaishou.com", "*.twitch.tv", "*.douyu.com", "*.huya.com",
+            "*.iqiyi.com", "*.youku.com", "*.v.qq.com", "*.mgtv.com", "*.netflix.com",
+            "*.disneyplus.com", "*.primevideo.com", "*.vimeo.com", "*.acfun.cn",
+            // Music & podcasts
+            "*.music.163.com", "*.y.qq.com", "*.kugou.com", "*.kuwo.com", "*.spotify.com",
+            "*.music.apple.com", "*.soundcloud.com", "*.xiaoyuzhoufm.com", "*.ximalaya.com",
+            // Social networks, forums & gaming communities
+            "*.weibo.com", "*.xiaohongshu.com", "*.reddit.com", "*.x.com", "*.twitter.com",
+            "*.instagram.com", "*.facebook.com", "*.threads.net", "*.bsky.app",
+            "*.discord.com", "*.telegram.org", "*.tieba.baidu.com", "*.nga.cn",
+            "*.mihoyo.com", "*.hoyolab.com", "*.steampowered.com", "*.steamcommunity.com",
+            "*.epicgames.com", "*.taptap.cn", "*.pixiv.net", "*.lofter.com",
         ],
     },
     StarterSpec {
-        zh: "办公与文档",
-        en: "Docs & Cloud",
-        color: "#d36d00",
-        icon: "emoji:4",
-        rules: &[
-            "docs.google.com", "drive.google.com", "notion.so", "yuque.com", "kdocs.cn",
-            "feishu.cn", "wolai.com", "flowus.cn", "mail.google.com", "outlook.live.com",
-        ],
-    },
-    StarterSpec {
-        zh: "设计灵感",
-        en: "Design",
+        zh: "设计与工具",
+        en: "Design & Tools",
         color: "#be62c4",
         icon: "emoji:5",
+        legacy: &["设计灵感", "购物与生活", "Design", "Shopping & Life"],
         rules: &[
-            "figma.com", "dribbble.com", "behance.net", "canva.com", "huaban.com",
-            "pinterest.com", "iconfont.cn", "unsplash.com",
-        ],
-    },
-    StarterSpec {
-        zh: "购物与生活",
-        en: "Shopping & Life",
-        color: "#37a643",
-        icon: "emoji:7",
-        rules: &[
-            "taobao.com", "tmall.com", "jd.com", "amazon.com", "pinduoduo.com",
-            "meituan.com", "dianping.com",
+            // Design, creative AI & visual inspiration
+            "*.figma.com", "*.dribbble.com", "*.behance.net", "*.canva.com", "*.canva.cn",
+            "*.huaban.com", "*.zcool.com.cn", "*.pinterest.com", "*.iconfont.cn",
+            "*.unsplash.com", "*.pexels.com", "*.pixabay.com", "*.freepik.com",
+            "*.framer.com", "*.webflow.com", "*.awwwards.com", "*.mobbin.com",
+            "*.mastergo.com", "*.js.design", "*.pixso.cn", "*.gaoding.com", "*.chuangkit.com",
+            "*.lovart.ai", "*.muse.ai", "*.midjourney.com", "*.civitai.com", "*.liblib.art",
+            "*.kivicube.com", "*.motionsites.ai", "*.noomoagency.com", "*.index-tts2.org",
+            // Online utilities & converters
+            "*.novatools.cn", "*.toolhelper.cn", "*.online-convert.com", "*.ilovepdf.com",
+            "*.tinypng.com", "*.remove.bg", "*.img101.com", "*.meoo.com", "*.acctoken.com",
+            // E-commerce, travel, finance & life services
+            "*.taobao.com", "*.tmall.com", "*.jd.com", "*.pinduoduo.com", "*.suning.com",
+            "*.amazon.com", "*.amazon.cn", "*.ebay.com", "*.smzdm.com", "*.goofish.com",
+            "*.meituan.com", "*.dianping.com", "*.ele.me", "*.ctrip.com", "*.12306.cn",
+            "*.amap.com", "*.map.baidu.com", "*.alipay.com", "*.paypal.com",
+            "*.eastmoney.com", "*.xueqiu.com", "*.gov.cn",
         ],
     },
 ];
 
-/// Add built-in starter categories and wildcard rules in the current UI language, then sort already-recorded
-/// uncategorized apps and websites that match those rules. Existing categories, rules and categorized items are kept
-/// untouched; no phantom apps/sites are inserted. `dry_run`: preview counts only.
+/// Add built-in 5-category starter packs and wildcard rules in the current UI language, sorting uncategorized
+/// items (and keeping existing categories/items untouched). `dry_run`: preview counts only.
 pub fn apply_starter_categories(db: &Db, dry_run: bool) -> Result<CategoryImport> {
+    apply_starter_categories_with(db, dry_run, false)
+}
+
+/// One-time v2.2 migration: consolidates legacy 7/6 starter categories into the 5-category model and
+/// re-classifies existing apps and websites with the expanded rule set. Never runs twice on the same database.
+pub fn migrate_starter_v22(db: &Db) -> Result<Option<CategoryImport>> {
+    if db.meta_get("starter_rev")?.as_deref() == Some("v2.2") {
+        return Ok(None);
+    }
+    let res = apply_starter_categories_with(db, false, true)?;
+    db.meta_set("starter_rev", "v2.2")?;
+    log::info!("v2.2 starter categories migration complete: {res:?}");
+    Ok(Some(res))
+}
+
+/// Apply the 5-category starter pack and expanded rules.
+/// When `overwrite` is true, legacy starter categories are consolidated into the 5 categories, starter rules
+/// are refreshed without conflicts, and all matching apps/sites are re-sorted into their winning category.
+pub fn apply_starter_categories_with(db: &Db, dry_run: bool, overwrite: bool) -> Result<CategoryImport> {
     let zh = crate::i18n::lang().code().starts_with("zh");
     let mut out = CategoryImport::default();
     let mut c = db.conn();
     let tx = c.transaction()?;
-    let mut to = Adder::new(&tx)?;
 
-    let add_specs = |to: &mut Adder<'_>, kind: RuleKind, specs: &[StarterSpec]| -> Result<()> {
+    // Track target starter category IDs and consolidate legacy starter categories on overwrite.
+    let mut starter_app_ids: HashMap<&'static str, i64> = HashMap::new();
+    let mut starter_site_ids: HashMap<&'static str, i64> = HashMap::new();
+    let mut prev_starter_rules: HashSet<(String, i64, String)> = HashSet::new();
+
+    let snapshot_rules = |tx: &Connection, kind: RuleKind, ids: &HashMap<&'static str, i64>| -> Result<HashSet<(String, i64, String)>> {
+        let mut set = HashSet::new();
+        let mut s = tx.prepare("SELECT CategoryID, Pattern FROM CategoryRuleModels WHERE Kind=?1")?;
+        let id_set: HashSet<i64> = ids.values().copied().collect();
+        let mut rows = s.query([kind.name()])?;
+        while let Some(r) = rows.next()? {
+            let cid: i64 = r.get(0)?;
+            if id_set.contains(&cid) {
+                let pat: String = r.get(1)?;
+                set.insert((kind.name().to_string(), cid, pat.trim().to_lowercase()));
+            }
+        }
+        Ok(set)
+    };
+
+    let ensure_and_consolidate = |tx: &Connection,
+                                  kind: RuleKind,
+                                  specs: &[StarterSpec],
+                                  out_created: &mut usize,
+                                  ids: &mut HashMap<&'static str, i64>,
+                                  prev_rules: &mut HashSet<(String, i64, String)>|
+     -> Result<()> {
+        let mut to = Adder::new(tx)?;
         for (i, s) in specs.iter().enumerate() {
+            let target_name = if zh { s.zh } else { s.en };
             let cat = NewCategory {
-                name: (if zh { s.zh } else { s.en }).to_string(),
+                name: target_name.to_string(),
                 color: color_in(s.color, i),
                 icon_file: icon_in(s.icon),
             };
-            to.category(kind, &cat)?;
-            for p in s.rules {
-                to.rule(kind, &cat, p)?;
+            if let Some(id) = to.category(kind, &cat)? {
+                ids.insert(s.zh, id);
+            }
+        }
+        *out_created += to.created;
+        drop(to);
+
+        if overwrite {
+            prev_rules.extend(snapshot_rules(tx, kind, ids)?);
+            for s in specs {
+                let target_name = if zh { s.zh } else { s.en };
+                let Some(&target_id) = ids.get(s.zh) else { continue };
+                for &legacy_name in s.legacy {
+                    if legacy_name.eq_ignore_ascii_case(target_name) {
+                        continue;
+                    }
+                    let old_id: Option<i64> = tx
+                        .query_row(
+                            &format!("SELECT ID FROM {} WHERE TRIM(Name)=?1 ORDER BY ID LIMIT 1", kind.categories()),
+                            [legacy_name],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    let Some(old_id) = old_id.filter(|&id| id != target_id) else { continue };
+                    tx.execute(&format!("UPDATE {} SET CategoryID=?1 WHERE CategoryID=?2", kind.items()), params![target_id, old_id])?;
+                    if kind == RuleKind::App {
+                        tx.execute("UPDATE SiteAppCategoryModels SET CategoryID=?1 WHERE CategoryID=?2", params![target_id, old_id])?;
+                        tx.execute("UPDATE CategoryRuleModels SET CategoryID=?1 WHERE Kind='title' AND CategoryID=?2", params![target_id, old_id])?;
+                    }
+                    tx.execute("DELETE FROM CategoryRuleModels WHERE Kind=?1 AND CategoryID=?2", params![kind.name(), old_id])?;
+                    tx.execute(&format!("DELETE FROM {} WHERE ID=?1", kind.categories()), [old_id])?;
+                }
+            }
+            // Clear stale starter-owned rules so refreshed rules install cleanly without cross-category collisions.
+            for &id in ids.values() {
+                tx.execute("DELETE FROM CategoryRuleModels WHERE Kind=?1 AND CategoryID=?2", params![kind.name(), id])?;
             }
         }
         Ok(())
     };
-    add_specs(&mut to, RuleKind::App, STARTER_APP_CATS)?;
-    add_specs(&mut to, RuleKind::Site, STARTER_SITE_CATS)?;
-    (out.categories, out.rules, out.skipped_rules) = (to.created, to.added, to.skipped);
-    drop(to);
 
-    // Count already-categorized items so the preview can assure the user nothing existing is overwritten.
-    let kept_apps: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM AppModels WHERE COALESCE(CategoryID,0) IN (SELECT ID FROM CategoryModels)",
-        [],
-        |r| r.get(0),
-    )?;
-    let kept_sites: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM WebSiteModels WHERE COALESCE(CategoryID,0) IN (SELECT ID FROM WebSiteCategoryModels)",
-        [],
-        |r| r.get(0),
-    )?;
-    out.kept = (kept_apps + kept_sites).max(0) as usize;
+    ensure_and_consolidate(&tx, RuleKind::App, STARTER_APP_CATS, &mut out.categories, &mut starter_app_ids, &mut prev_starter_rules)?;
+    ensure_and_consolidate(&tx, RuleKind::Site, STARTER_SITE_CATS, &mut out.categories, &mut starter_site_ids, &mut prev_starter_rules)?;
 
-    // Sort only existing uncategorized apps and websites using the rules now in the transaction.
-    let app_rows: Vec<(i64, String, String)> = {
-        let mut s = tx.prepare(&format!(
-            "SELECT ID, COALESCE(Name,''), COALESCE(File,'') FROM AppModels WHERE {}",
+    {
+        let mut to = Adder::new(&tx)?;
+        let add_rules = |to: &mut Adder<'_>, kind: RuleKind, specs: &[StarterSpec]| -> Result<()> {
+            for (i, s) in specs.iter().enumerate() {
+                let cat = NewCategory {
+                    name: (if zh { s.zh } else { s.en }).to_string(),
+                    color: color_in(s.color, i),
+                    icon_file: icon_in(s.icon),
+                };
+                for p in s.rules {
+                    to.rule(kind, &cat, p)?;
+                }
+            }
+            Ok(())
+        };
+        add_rules(&mut to, RuleKind::App, STARTER_APP_CATS)?;
+        add_rules(&mut to, RuleKind::Site, STARTER_SITE_CATS)?;
+        if overwrite {
+            let mut after_rules = snapshot_rules(&tx, RuleKind::App, &starter_app_ids)?;
+            after_rules.extend(snapshot_rules(&tx, RuleKind::Site, &starter_site_ids)?);
+            out.rules = after_rules.difference(&prev_starter_rules).count();
+        } else {
+            out.rules = to.added;
+        }
+        out.skipped_rules = to.skipped;
+    }
+
+    if !overwrite {
+        let kept_apps: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM AppModels WHERE COALESCE(CategoryID,0) IN (SELECT ID FROM CategoryModels)",
+            [],
+            |r| r.get(0),
+        )?;
+        let kept_sites: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM WebSiteModels WHERE COALESCE(CategoryID,0) IN (SELECT ID FROM WebSiteCategoryModels)",
+            [],
+            |r| r.get(0),
+        )?;
+        out.kept = (kept_apps + kept_sites).max(0) as usize;
+    }
+
+    let app_rules = RuleSet::load(&tx, RuleKind::App, None)?;
+    let app_sql = if overwrite {
+        "SELECT ID, COALESCE(Name,''), COALESCE(Description,''), COALESCE(File,''), COALESCE(CategoryID,0) FROM AppModels".to_string()
+    } else {
+        format!(
+            "SELECT ID, COALESCE(Name,''), COALESCE(Description,''), COALESCE(File,''), COALESCE(CategoryID,0) FROM AppModels WHERE {}",
             RuleKind::App.unsorted()
-        ))?;
-        let r = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        )
+    };
+    let app_rows: Vec<(i64, String, String, String, i64)> = {
+        let mut s = tx.prepare(&app_sql)?;
+        let r = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
         r
     };
-    for (id, name, file) in app_rows {
-        let cat = category_for(&tx, RuleKind::App, &name, &file);
-        if cat > 0 {
-            tx.execute("UPDATE AppModels SET CategoryID=?1 WHERE ID=?2", params![cat, id])?;
-            out.apps += 1;
+    for (id, name, desc, file, cur_cat) in app_rows {
+        if let Some(hit) = app_rules.best_app_with_desc(&name, &desc, &file) {
+            if hit.category_id > 0 && hit.category_id != cur_cat {
+                tx.execute("UPDATE AppModels SET CategoryID=?1 WHERE ID=?2", params![hit.category_id, id])?;
+                out.apps += 1;
+            }
         }
     }
 
-    let site_rows: Vec<(i64, String)> = {
-        let mut s = tx.prepare(&format!(
-            "SELECT ID, COALESCE(Domain,'') FROM WebSiteModels WHERE {}",
+    let site_rules = RuleSet::load(&tx, RuleKind::Site, None)?;
+    let site_sql = if overwrite {
+        "SELECT ID, COALESCE(Domain,''), COALESCE(CategoryID,0) FROM WebSiteModels".to_string()
+    } else {
+        format!(
+            "SELECT ID, COALESCE(Domain,''), COALESCE(CategoryID,0) FROM WebSiteModels WHERE {}",
             RuleKind::Site.unsorted()
-        ))?;
-        let r = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        )
+    };
+    let site_rows: Vec<(i64, String, i64)> = {
+        let mut s = tx.prepare(&site_sql)?;
+        let r = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
         r
     };
-    for (id, domain) in site_rows {
-        let cat = category_for(&tx, RuleKind::Site, &domain, "");
-        if cat > 0 {
-            tx.execute("UPDATE WebSiteModels SET CategoryID=?1 WHERE ID=?2", params![cat, id])?;
-            out.sites += 1;
+    for (id, domain, cur_cat) in site_rows {
+        if let Some(hit) = site_rules.best_site(&domain) {
+            if hit.category_id > 0 && hit.category_id != cur_cat {
+                tx.execute("UPDATE WebSiteModels SET CategoryID=?1 WHERE ID=?2", params![hit.category_id, id])?;
+                out.sites += 1;
+            }
         }
     }
 
@@ -546,7 +787,8 @@ pub fn apply_starter_categories(db: &Db, dry_run: bool) -> Result<CategoryImport
     drop(c);
     db.apps_changed();
     db.web_changed();
-    log::info!("starter categories applied: {out:?}");
+    db.titles_changed();
+    log::info!("starter categories applied (overwrite={overwrite}): {out:?}");
     Ok(out)
 }
 
@@ -788,5 +1030,70 @@ mod tests {
         // Running again is idempotent.
         let again = apply_starter_categories(&db, false).unwrap();
         assert_eq!((again.categories, again.rules, again.apps, again.sites), (0, 0, 0, 0));
+    }
+
+    #[test]
+    fn starter_v22_consolidates_legacy_overwrites_and_migrates_once() {
+        let db = Db::open_in_memory().unwrap();
+        // Legacy v2.1 categories (7 app + 6 site)
+        let old_dev = app_cat(&db, "开发", &["code"], &[]);
+        let old_chat = app_cat(&db, "沟通", &["weixin"], &[]);
+        let old_sys = app_cat(&db, "系统", &["explorer"], &[]);
+        let custom = app_cat(&db, "我的自定义", &[], &[]);
+        let old_site_video = site_cat(&db, "视频影音", "#e74c3c", &["bilibili.com"]);
+
+        // Apps: one in legacy cat, one matched via Description, one matched via shipping pattern, one custom
+        let code_id = app(&db, "code", old_dev);
+        let wx_id = app(&db, "weixin", old_chat);
+        let sys_id = app(&db, "explorer", old_sys);
+        let desc_id = db.ensure_app("weird_proc", "微信开发者工具", r"C:\x\weird_proc.exe", "").unwrap().id;
+        let game_id = db.ensure_app("MyGame-Win64-Shipping", "Some Unreal Game", r"D:\Games\MyGame.exe", "").unwrap().id;
+        let custom_id = app(&db, "totally_unique_app", custom);
+
+        // Sites: subdomain matching via *.domain.com and legacy site category consolidation
+        let sub_gh = site(&db, "gist.github.com", 0);
+        let sub_bili = site(&db, "live.bilibili.com", old_site_video);
+        let sub_douyin = site(&db, "creator.douyin.com", 0);
+
+        let first = migrate_starter_v22(&db).unwrap().expect("first migration runs");
+        assert_eq!(first.categories, 10, "5 app + 5 site categories created");
+        assert_eq!(db.meta_get("starter_rev").unwrap().as_deref(), Some("v2.2"));
+
+        // Legacy starter categories are consolidated & removed; custom category stays!
+        let app_cat_names: Vec<String> = db.categories().unwrap().into_iter().map(|c| c.name).collect();
+        assert_eq!(app_cat_names.len(), 6, "5 starter + 1 custom: {app_cat_names:?}");
+        assert!(app_cat_names.contains(&"开发与 AI".to_string()));
+        assert!(app_cat_names.contains(&"浏览与沟通".to_string()));
+        assert!(app_cat_names.contains(&"系统与工具".to_string()));
+        assert!(app_cat_names.contains(&"我的自定义".to_string()));
+        assert!(!app_cat_names.contains(&"开发".to_string()));
+        assert!(!app_cat_names.contains(&"沟通".to_string()));
+
+        let site_cat_names: Vec<String> = db.web_categories().unwrap().into_iter().map(|c| c.name).collect();
+        assert_eq!(site_cat_names.len(), 5, "5 starter site categories: {site_cat_names:?}");
+        assert!(!site_cat_names.contains(&"视频影音".to_string()));
+
+        let app_cat_of = |id: i64| -> String {
+            let cid = db.app_by_id(id).unwrap().unwrap().category_id;
+            db.categories().unwrap().into_iter().find(|c| c.id == cid).map(|c| c.name).unwrap_or_default()
+        };
+        let site_cat_of = |id: i64| -> String {
+            let cid = db.site_by_id(id).unwrap().unwrap().category_id;
+            db.web_categories().unwrap().into_iter().find(|c| c.id == cid).map(|c| c.name).unwrap_or_default()
+        };
+        assert_eq!(app_cat_of(code_id), "开发与 AI");
+        assert_eq!(app_cat_of(desc_id), "开发与 AI", "matched by Description");
+        assert_eq!(app_cat_of(wx_id), "浏览与沟通");
+        assert_eq!(app_cat_of(sys_id), "系统与工具");
+        assert_eq!(app_cat_of(game_id), "影音娱乐");
+        assert_eq!(app_cat_of(custom_id), "我的自定义", "custom category untouched");
+        assert_eq!(site_cat_of(sub_gh), "开发与 AI");
+        assert_eq!(site_cat_of(sub_bili), "影音与社交");
+        assert_eq!(site_cat_of(sub_douyin), "影音与社交");
+
+        // Second migration call is a no-op; overwrite dry-run reports 0 diffs.
+        assert!(migrate_starter_v22(&db).unwrap().is_none());
+        let dry = apply_starter_categories_with(&db, true, true).unwrap();
+        assert_eq!((dry.categories, dry.rules, dry.apps, dry.sites), (0, 0, 0, 0));
     }
 }

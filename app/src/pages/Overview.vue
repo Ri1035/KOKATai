@@ -49,6 +49,7 @@ import { lanesNeed } from "../components/overview/laneLayout";
 import ShrinkStack from "../components/overview/ShrinkStack.vue";
 import { useSize } from "../components/overview/useSize";
 import CardRange from "../components/overview/CardRange.vue";
+import TimeBreakdownModal from "../components/overview/TimeBreakdownModal.vue";
 import SiteHourPopover from "../components/web/HourPopover.vue";
 import InsightBlock from "../components/overview/InsightBlock.vue";
 import type { BumpLane } from "../components/overview/AppBump.vue";
@@ -843,6 +844,7 @@ function trackPointer(e: PointerEvent) {
   pointer.y = e.clientY;
 }
 const pop = ref({ open: false, date: "", hour: null as number | null, x: 0, y: 0 });
+const breakdownOpen = ref(false);
 function openHour(date: string, hour: number) {
   pop.value = { open: false, date, hour, x: pointer.x, y: pointer.y };
   requestAnimationFrame(() => (pop.value.open = true));
@@ -867,7 +869,16 @@ function openHour(date: string, hour: number) {
       <!-- A · 屏幕时间 -->
       <BCard class="ca" :title="tx('ov.screen.title')" :description="loaded ? aDesc : ''" :foot="aFoot">
         <template #meta>
-          <span class="tot tnum">{{ loaded ? durShort(aStats.total) : "—" }}</span>
+          <button
+            type="button"
+            class="tot-btn tnum"
+            :disabled="!loaded"
+            :title="tx('tb.openHint')"
+            @click="breakdownOpen = true"
+          >
+            <span class="tot">{{ loaded ? durShort(aStats.total) : "—" }}</span>
+            <Icon v-if="loaded" name="pie" :size="11" class="tot-ic" />
+          </button>
           <DeltaBadge v-if="aDelta" v-bind="aDelta" />
           <span v-if="loaded && !hourlyA && aStats.avg > 0" class="avg tnum">{{ tx("apps.avg", { dur: durShort(aStats.avg) }) }}</span>
         </template>
@@ -991,6 +1002,7 @@ function openHour(date: string, hour: number) {
 
     <HourPopover v-model:open="pop.open" :date="pop.date || r.anchor" :hour="pop.hour" :x="pop.x" :y="pop.y" @menu="onAppMenu" />
     <SiteHourPopover v-model:open="sitePop.open" :hour="sitePop.hour" :x="sitePop.x" :y="sitePop.y" @changed="reload" />
+    <TimeBreakdownModal v-model:open="breakdownOpen" :title="topTitle" :start="r.start" :end="r.refDay" />
   </div>
 </template>
 
@@ -1036,6 +1048,31 @@ function openHour(date: string, hour: number) {
 .ov-view button:focus-visible {
   outline: 2px solid var(--primary-text);
   outline-offset: 1px;
+}
+.tot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  margin: 0 -4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background var(--dur-1), color var(--dur-1);
+}
+.tot-btn:not(:disabled):hover {
+  background: var(--muted);
+}
+.tot-btn:not(:disabled):hover .tot-ic {
+  color: var(--primary-text);
+  opacity: 1;
+}
+.tot-ic {
+  color: var(--subtle-foreground);
+  opacity: 0.72;
+  transition: color var(--dur-1), opacity var(--dur-1);
 }
 .ov {
   flex: 1 1 auto;

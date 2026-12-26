@@ -520,9 +520,22 @@ pub fn idle_millis() -> u64 {
     }
 }
 
-/// Milliseconds since boot (monotonic), for [`crate::session::PadWatch`].
+/// Milliseconds since boot (monotonic, includes sleep/hibernate), for [`crate::session::PadWatch`] and suspend checks.
 pub fn tick_millis() -> u64 {
     unsafe { GetTickCount64() }
+}
+
+/// Milliseconds of awake time since boot (monotonic, pauses during sleep/hibernate).
+/// Comparing `tick_millis()` delta vs `unbiased_millis()` delta reliably distinguishes real sleep/hibernate
+/// from manual clock jumps or NTP adjustments.
+pub fn unbiased_millis() -> Option<u64> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn QueryUnbiasedInterruptTime(unbiased_time: *mut u64) -> i32;
+    }
+    let mut ticks_100ns = 0u64;
+    let ok = unsafe { QueryUnbiasedInterruptTime(&mut ticks_100ns) };
+    (ok != 0).then_some(ticks_100ns / 10_000)
 }
 
 /// XInput state of a controller slot (0–3), None when no controller is connected there.

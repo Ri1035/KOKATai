@@ -164,7 +164,21 @@ function dismissToast(id: number) {
       </div>
     </div>
 
-    <div class="toasts">
+    <div class="toast-stack">
+      <Transition name="toast">
+        <div
+          v-if="undoToast"
+          :key="undoToast.id"
+          class="utoast"
+          :class="{ wide: !!undoToast.label }"
+          role="status"
+        >
+          <Icon name="check" :size="13" :stroke="2.2" />
+          <span class="ut">{{ undoToast.text }}</span>
+          <button type="button" class="ub" @click="runUndo">{{ undoToast.label ?? tx('common.undo') }}</button>
+          <button type="button" class="ux" :aria-label="tx('common.close')" @click="closeUndo"><Icon name="x" :size="12" /></button>
+        </div>
+      </Transition>
       <TransitionGroup name="toast">
         <div v-for="t in toasts" :key="t.id" class="toast" :class="t.kind" role="status" @click="dismissToast(t.id)">
           <Icon :name="t.kind === 'error' ? 'alert' : 'check-circle'" :size="14" class="tic" />
@@ -172,21 +186,6 @@ function dismissToast(id: number) {
         </div>
       </TransitionGroup>
     </div>
-    <Transition name="toast">
-      <div
-        v-if="undoToast"
-        :key="undoToast.id"
-        class="utoast"
-        :class="{ placed: !!undoToast.at, wide: !!undoToast.label }"
-        role="status"
-        :style="undoToast.at ? { left: undoToast.at.left + 12 + 'px', top: undoToast.at.bottom - 36 - 42 + 'px', width: undoToast.at.width - 24 + 'px' } : undefined"
-      >
-        <Icon name="check" :size="13" :stroke="2.2" />
-        <span class="ut">{{ undoToast.text }}</span>
-        <button type="button" class="ub" @click="runUndo">{{ undoToast.label ?? tx('common.undo') }}</button>
-        <button type="button" class="ux" :aria-label="tx('common.close')" @click="closeUndo"><Icon name="x" :size="12" /></button>
-      </div>
-    </Transition>
   </Teleport>
 
   <Dialog
@@ -301,30 +300,31 @@ function dismissToast(id: number) {
   margin: 4px -4px;
 }
 
-.toasts {
+.toast-stack {
   position: fixed;
+  top: calc(var(--topbar-h, 44px) + 10px);
   left: 50%;
-  bottom: 16px;
   transform: translateX(-50%);
   z-index: var(--z-toast);
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
   pointer-events: none;
 }
 .toast {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 30px;
-  max-width: 420px;
-  padding: 8px 12px 8px 10px;
-  border-radius: var(--radius-lg);
+  min-height: 32px;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 7px 14px 7px 12px;
+  border-radius: 999px;
   background: var(--popover);
   color: var(--foreground);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-pop);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
   font-size: var(--fs-base);
   font-weight: var(--fw-medium);
   white-space: pre-wrap;
@@ -337,32 +337,22 @@ function dismissToast(id: number) {
 .toast.error .tic {
   color: var(--destructive);
 }
-/* undo toast (16 §8.6): dark plate, 撤销 link, sits over the card the move came from */
+/* Unified top-center rounded pill undo/action toast */
 .utoast {
-  position: fixed;
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
-  z-index: var(--z-toast);
-  height: 36px;
-  max-width: 420px;
-  min-width: 260px;
+  min-height: 34px;
+  max-width: min(480px, calc(100vw - 32px));
+  min-width: 220px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 8px 0 12px;
-  border-radius: 8px;
+  padding: 6px 10px 6px 14px;
+  border-radius: 999px;
   background: var(--foreground);
   color: var(--background);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2), 0 2px 6px rgba(0, 0, 0, 0.08);
   font-size: 12px;
   white-space: nowrap;
-}
-.utoast.placed {
-  bottom: auto;
-  transform: none;
-  max-width: none;
-  min-width: 0;
+  pointer-events: auto;
 }
 .utoast .ut {
   flex: 1;
@@ -396,12 +386,11 @@ function dismissToast(id: number) {
 }
 .toast-enter-active,
 .toast-leave-active {
-  transition: opacity var(--dur-3) var(--ease-out);
+  transition: opacity var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out);
 }
-.toast-enter-from {
-  opacity: 0;
-}
+.toast-enter-from,
 .toast-leave-to {
   opacity: 0;
+  transform: translateY(-8px);
 }
 </style>

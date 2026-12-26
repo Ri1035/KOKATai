@@ -8,13 +8,15 @@
 import { provide } from "vue";
 import { ACCENT_KEY, provideSection } from "./context";
 
-const props = defineProps<{ id: string; title: string; description?: string; footer?: string; accent?: string }>();
+const props = withDefaults(defineProps<{ id: string; title: string; description?: string; footer?: string; accent?: string; active?: boolean }>(), {
+  active: true,
+});
 const { visible } = provideSection(() => props.id, () => `${props.title} ${props.description ?? ""}`);
 provide(ACCENT_KEY, () => props.accent);
 </script>
 
 <template>
-  <section v-show="visible" :id="`s-${id}`" class="gs" :data-section="id">
+  <section v-show="visible && active" :id="`s-${id}`" class="gs" :data-section="id">
     <header class="gh">
       <div class="ght">
         <h2 class="t"><i v-if="accent" class="sq" :style="{ background: accent }" />{{ title }}</h2>

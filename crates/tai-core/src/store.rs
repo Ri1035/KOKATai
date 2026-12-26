@@ -17,7 +17,7 @@ use crate::db::{fmt_dt, parse_dt, Db};
 use crate::filter::Filter;
 use crate::ledger::{clear_slots, id_csv, rows_text, Items};
 use crate::models::*;
-use crate::rules::{category_for, RuleKind};
+use crate::rules::category_for_app;
 use crate::site_share::moved;
 use crate::timeutil::{day_floor, split_days, split_hours};
 
@@ -211,7 +211,7 @@ impl Db {
         if let Some(a) = app_by_name(&c, name)? {
             return Ok(a);
         }
-        let category = category_for(&c, RuleKind::App, name, file);
+        let category = category_for_app(&c, name, description, file);
         c.execute(
             "INSERT INTO AppModels (Name, Alias, Description, File, CategoryID, IconFile, TotalTime) VALUES (?1,'',?2,?3,?5,?4,0)",
             params![name, description, file, icon_file, category],
@@ -221,18 +221,22 @@ impl Db {
     }
 
     /// Store what Windows says about an app; an empty value keeps the stored one. Alias and category belong to the
-    /// user: only an app without a category whose path is read for the first time goes through the rules again.
+    /// user: only an app without a category whose path or description is read for the first time goes through the rules again.
     pub fn set_app_meta(&self, id: i64, description: &str, file: &str, icon_file: &str) -> Result<()> {
         let c = self.conn();
-        let row: Option<(String, bool)> = c
+        let row: Option<(String, String, String, bool)> = c
             .query_row(
-                "SELECT COALESCE(Name,''), COALESCE(File,'')='' AND COALESCE(CategoryID,0) NOT IN (SELECT ID FROM CategoryModels) FROM AppModels WHERE ID=?1",
+                "SELECT COALESCE(Name,''), COALESCE(Description,''), COALESCE(File,''), COALESCE(CategoryID,0) NOT IN (SELECT ID FROM CategoryModels) FROM AppModels WHERE ID=?1",
                 [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
         let category = match row {
-            Some((name, true)) if !file.is_empty() => category_for(&c, RuleKind::App, &name, file),
+            Some((name, old_desc, old_file, true)) if (!file.is_empty() && old_file.is_empty()) || (!description.is_empty() && old_desc.is_empty()) => {
+                let d = if description.is_empty() { old_desc.as_str() } else { description };
+                let f = if file.is_empty() { old_file.as_str() } else { file };
+                category_for_app(&c, &name, d, f)
+            }
             _ => 0,
         };
         c.execute(
@@ -344,6 +348,157 @@ impl Db {
     pub fn link_hours(&self, app_id: i64, start: NaiveDate, end: NaiveDate) -> Result<Vec<(NaiveDateTime, i64)>> {
         let c = self.conn();
         link_hour_rows(&c, app_id, &date_start(start), &date_end(end))
+    }
+
+    /// Record `seconds` of still (unattended window-open) time for `process` starting at `start`.
+    /// Stored per `(hour, app)` in `StillHourLogModels`, capped at `HOUR_CAP`. Returns false if the app is unknown.
+    pub fn record_still_duration(&self, process: &str, seconds: i64, start: NaiveDateTime) -> Result<bool> {
+        if process.is_empty() || seconds <= 0 {
+            return Ok(false);
+        }
+        let mut c = self.conn();
+        let Some(app) = app_by_name(&c, process)? else {
+            return Ok(false);
+        };
+        let parts = self.cleared.lock().keep(Writes::App(app.id), start, seconds);
+        let tx = c.transaction()?;
+        for (hour, secs) in parts.into_iter().flat_map(|(start, seconds)| split_hours(start, seconds)) {
+            let key = fmt_dt(hour);
+            tx.execute(
+                "INSERT INTO StillHourLogModels (DataTime, AppModelID, Time) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(DataTime, AppModelID) DO UPDATE SET Time = MIN(Time + excluded.Time, ?4)",
+                params![key, app.id, secs.min(HOUR_CAP), HOUR_CAP],
+            )?;
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Record off-screen system state seconds (`kind` = `"locked" | "sleep" | "off"`) starting at `start`.
+    /// Automatically splits across hour and midnight boundaries, capping each hour bucket at `HOUR_CAP`.
+    pub fn record_system_state(&self, kind: &str, seconds: i64, start: NaiveDateTime) -> Result<()> {
+        if !matches!(kind, "locked" | "sleep" | "off") || seconds <= 0 {
+            return Ok(());
+        }
+        // Guard against wildly invalid clock jumps (> 30 days in a single span).
+        let clamped = seconds.min(30 * DAY_CAP);
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        for (hour, secs) in split_hours(start, clamped) {
+            let key = fmt_dt(hour);
+            tx.execute(
+                "INSERT INTO SystemStateLogModels (DataTime, Kind, Time) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(DataTime, Kind) DO UPDATE SET Time = MIN(Time + excluded.Time, ?4)",
+                params![key, kind, secs.min(HOUR_CAP), HOUR_CAP],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Read a lightweight metadata entry from `MetaModels`.
+    pub fn meta_get(&self, key: &str) -> Result<Option<String>> {
+        let c = self.conn();
+        Ok(c.query_row("SELECT Val FROM MetaModels WHERE Key=?1", [key], |r| r.get(0)).optional()?)
+    }
+
+    /// Write a lightweight metadata entry into `MetaModels`.
+    pub fn meta_set(&self, key: &str, val: &str) -> Result<()> {
+        self.conn().execute(
+            "INSERT INTO MetaModels (Key, Val) VALUES (?1, ?2) ON CONFLICT(Key) DO UPDATE SET Val = excluded.Val",
+            params![key, val],
+        )?;
+        Ok(())
+    }
+
+    /// Infer shutdown / offline time between the previous run's last heartbeat and `now`,
+    /// skipping stretches where the user manually quit without rebooting the PC.
+    /// Returns the recorded `"off"` seconds (0 if none recorded). Always marks `exit_kind = "running"`.
+    pub fn record_startup_offline_gap(&self, now: NaiveDateTime, boot_time: Option<NaiveDateTime>) -> Result<i64> {
+        let prev_hb = self.meta_get("heartbeat_at")?.and_then(|s| parse_dt(&s));
+        let prev_exit = self.meta_get("exit_kind")?.unwrap_or_default();
+        let mut recorded = 0;
+        if let Some(hb) = prev_hb {
+            let secs = (now - hb).num_seconds();
+            if secs > crate::session::SUSPEND_GAP_SECS {
+                let rebooted = boot_time.is_some_and(|bt| (bt - hb).num_seconds() > 60);
+                let manual_without_reboot = prev_exit == "manual" && !rebooted;
+                if !manual_without_reboot {
+                    let capped = secs.min(30 * DAY_CAP);
+                    self.record_system_state("off", capped, hb)?;
+                    recorded = capped;
+                }
+            }
+        }
+        self.meta_set("exit_kind", "running")?;
+        self.meta_set("heartbeat_at", &fmt_dt(now))?;
+        Ok(recorded)
+    }
+
+    /// Three-time (`total = active + still`) and off-screen (`locked`, `sleep`, `off`) breakdown
+    /// for `[start, end]` (inclusive). When `app_id` is `Some`, returns only that app's total/active/still.
+    pub fn time_breakdown(&self, start: NaiveDate, end: NaiveDate, app_id: Option<i64>) -> Result<TimeBreakdown> {
+        let c = self.conn();
+        let lo = date_start(start);
+        let hi = date_end(end);
+        let (total_seconds, still_raw): (i64, i64) = match app_id {
+            Some(id) => {
+                let tot: Option<i64> = c.query_row(
+                    &format!("SELECT SUM(Time) FROM ({})", merged_days("AND AppModelID = ?3")),
+                    params![lo, hi, id],
+                    |r| r.get(0),
+                )?;
+                let still: Option<i64> = c.query_row(
+                    &format!(
+                        "SELECT SUM(MIN(s.Time, h.Time)) FROM StillHourLogModels s
+                         JOIN ({}) h ON h.DataTime = s.DataTime AND h.AppModelID = s.AppModelID
+                         WHERE s.DataTime >= ?1 AND s.DataTime <= ?2 AND s.AppModelID = ?3",
+                        merged_hours("AND AppModelID = ?3")
+                    ),
+                    params![lo, hi, id],
+                    |r| r.get(0),
+                )?;
+                (tot.unwrap_or(0), still.unwrap_or(0))
+            }
+            None => {
+                let excl = self.stats_excl(&c, "AppModelID")?;
+                let tot = self.total_seconds_in(&c, start, end)?;
+                let still: Option<i64> = c.query_row(
+                    &format!(
+                        "SELECT SUM(MIN(s.Time, h.Time)) FROM StillHourLogModels s
+                         JOIN ({}) h ON h.DataTime = s.DataTime AND h.AppModelID = s.AppModelID
+                         WHERE s.DataTime >= ?1 AND s.DataTime <= ?2 AND s.AppModelID <> 0{}",
+                        merged_hours(&format!("AND AppModelID <> 0{excl}")),
+                        excl.replace("AppModelID", "s.AppModelID")
+                    ),
+                    params![lo, hi],
+                    |r| r.get(0),
+                )?;
+                (tot, still.unwrap_or(0))
+            }
+        };
+        let still_seconds = still_raw.clamp(0, total_seconds);
+        let active_seconds = (total_seconds - still_seconds).max(0);
+
+        let (mut locked_seconds, mut sleep_seconds, mut off_seconds) = (0, 0, 0);
+        if app_id.is_none() {
+            let mut s = c.prepare(
+                "SELECT Kind, SUM(MIN(Time, ?3)) FROM SystemStateLogModels
+                 WHERE DataTime >= ?1 AND DataTime <= ?2 GROUP BY Kind",
+            )?;
+            let mut rows = s.query(params![lo, hi, HOUR_CAP])?;
+            while let Some(r) = rows.next()? {
+                let kind: String = r.get(0)?;
+                let secs: i64 = r.get::<_, Option<i64>>(1)?.unwrap_or(0);
+                match kind.as_str() {
+                    "locked" => locked_seconds = secs,
+                    "sleep" => sleep_seconds = secs,
+                    "off" => off_seconds = secs,
+                    _ => {}
+                }
+            }
+        }
+        Ok(TimeBreakdown { total_seconds, active_seconds, still_seconds, locked_seconds, sleep_seconds, off_seconds })
     }
 
     // ---------------------------------------------------------- statistics
@@ -1226,5 +1381,73 @@ mod tests {
         let days = db.daily(d(2026, 3, 1), d(2026, 3, 31), None).unwrap();
         assert_eq!(days.len(), 31);
         assert_eq!(days[4].seconds, 100);
+    }
+
+    #[test]
+    fn time_breakdown_tracks_active_still_and_system_states() {
+        let db = db_with_app();
+        db.ensure_app("other", "Other", r"C:\o.exe", "").unwrap();
+        let day = d(2026, 4, 10);
+        // testproc: 1800s total (600s still -> 1200s active); other: 600s total (0s still)
+        db.record_app_duration("testproc", 1800, dt("2026-04-10 09:00:00")).unwrap();
+        db.record_still_duration("testproc", 600, dt("2026-04-10 09:20:00")).unwrap();
+        db.record_app_duration("other", 600, dt("2026-04-10 10:00:00")).unwrap();
+        // Off-screen states across hours
+        db.record_system_state("locked", 900, dt("2026-04-10 11:00:00")).unwrap();
+        db.record_system_state("sleep", 3600, dt("2026-04-10 12:30:00")).unwrap();
+        db.record_system_state("off", 7200, dt("2026-04-10 01:00:00")).unwrap();
+
+        let all = db.time_breakdown(day, day, None).unwrap();
+        assert_eq!(
+            all,
+            TimeBreakdown {
+                total_seconds: 2400,
+                active_seconds: 1800,
+                still_seconds: 600,
+                locked_seconds: 900,
+                sleep_seconds: 3600,
+                off_seconds: 7200,
+            }
+        );
+
+        let app1 = db.time_breakdown(day, day, Some(1)).unwrap();
+        assert_eq!(
+            app1,
+            TimeBreakdown {
+                total_seconds: 1800,
+                active_seconds: 1200,
+                still_seconds: 600,
+                locked_seconds: 0,
+                sleep_seconds: 0,
+                off_seconds: 0,
+            }
+        );
+
+        // Clearing the day removes still & system state rows too
+        db.clear_range(day, day).unwrap();
+        assert_eq!(db.time_breakdown(day, day, None).unwrap(), TimeBreakdown::default());
+    }
+
+    #[test]
+    fn startup_offline_gap_distinguishes_manual_quit_and_reboot() {
+        let db = Db::open_in_memory().unwrap();
+        // First startup has no previous heartbeat -> records nothing
+        assert_eq!(db.record_startup_offline_gap(dt("2026-04-10 09:00:00"), None).unwrap(), 0);
+
+        // Manual quit without reboot -> should NOT record as off time
+        db.meta_set("heartbeat_at", "2026-04-10 10:00:00").unwrap();
+        db.meta_set("exit_kind", "manual").unwrap();
+        let boot_before_hb = Some(dt("2026-04-10 08:00:00"));
+        assert_eq!(db.record_startup_offline_gap(dt("2026-04-10 12:00:00"), boot_before_hb).unwrap(), 0);
+
+        // Shutdown exit -> records off time across hours
+        db.meta_set("heartbeat_at", "2026-04-10 22:00:00").unwrap();
+        db.meta_set("exit_kind", "shutdown").unwrap();
+        let recorded = db.record_startup_offline_gap(dt("2026-04-11 08:00:00"), Some(dt("2026-04-11 07:58:00"))).unwrap();
+        assert_eq!(recorded, 10 * 3600);
+        let d10 = db.time_breakdown(d(2026, 4, 10), d(2026, 4, 10), None).unwrap();
+        let d11 = db.time_breakdown(d(2026, 4, 11), d(2026, 4, 11), None).unwrap();
+        assert_eq!(d10.off_seconds, 2 * 3600);
+        assert_eq!(d11.off_seconds, 8 * 3600);
     }
 }

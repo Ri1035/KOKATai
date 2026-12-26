@@ -4,7 +4,8 @@
 // that ignore the period. Rows that do not fit the card are dropped from the end; spare room stretches them (≤ 30 px).
 import { computed, ref } from "vue";
 import { lang, t } from "../../i18n";
-import { api, type App, type DetailFacts, type IgnoreState } from "../../lib/api";
+import { api, type App, type DetailFacts, type IgnoreState, type TimeBreakdown } from "../../lib/api";
+import { durShort } from "../../lib/charts";
 import { clearAppData, clearEntries, displayName, editAppAlias, toggleAppTitles, toggleIgnoreApp, toggleWhiteApp } from "../../lib/actions";
 import { appCats } from "../../lib/charts";
 import { fail, state, toast } from "../../lib/store";
@@ -24,6 +25,8 @@ const props = defineProps<{
   facts: DetailFacts;
   /** All-time 关联计时 seconds (0 = none). */
   linked?: number;
+  /** Period active / still breakdown for this app. */
+  breakdown?: TimeBreakdown | null;
   ig: IgnoreState | null;
   /** The page period, for 清空所选时段统计. */
   sel: Sel;
@@ -155,6 +158,11 @@ const rowH = computed(() => (h.value ? Math.min(30, h.value / Math.max(1, shown.
       </button>
       <button type="button" class="btn ic1" :title="t('common.more')" @click="more"><Icon name="more" :size="12" /></button>
     </div>
+    <div v-if="breakdown && breakdown.stillSeconds > 0" class="bd-line tnum">
+      <span>{{ t("tb.active") }} <b>{{ durShort(breakdown.activeSeconds) }}</b></span>
+      <span class="bd-sep">·</span>
+      <span>{{ t("tb.still") }} <b>{{ durShort(breakdown.stillSeconds) }}</b></span>
+    </div>
     <div class="fh"><span>{{ t("detail.allRecords") }}</span><span class="m">{{ t("detail.id.fixed") }}</span></div>
     <div ref="box" class="facts">
       <div v-for="r in shown" :key="r.k" class="fr" :style="{ height: rowH + 'px' }">
@@ -248,6 +256,21 @@ const rowH = computed(() => (h.value ? Math.min(30, h.value / Math.max(1, shown.
 }
 .path:not(:disabled):hover {
   color: var(--foreground);
+}
+.bd-line {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.bd-line b {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.bd-sep {
+  opacity: 0.5;
 }
 .path .mono {
   flex: 1;

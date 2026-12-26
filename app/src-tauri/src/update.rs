@@ -25,16 +25,21 @@ fn check_on_start(app: &AppHandle) -> bool {
     app.state::<AppState>().shared.config.read().general.check_update_on_start
 }
 
+fn display_release(mut r: Release) -> Release {
+    r.version = tai_core::display_version(&r.version);
+    r
+}
+
 /// Ask GitHub and remember the answer; None = up to date. A failed check does not count as today's.
 fn check(app: &AppHandle) -> anyhow::Result<Option<Release>> {
     let latest = fetch_latest()?;
-    let current = app.package_info().version.to_string();
-    log::info!("update check: latest release {}, running {current}", latest.version);
+    let current = tai_core::display_version(&app.package_info().version.to_string());
+    log::info!("update check: latest release {}, running {current}", tai_core::display_version(&latest.version));
     let state = State { checked: Some(Local::now().date_naive()), latest: Some(latest) };
     if let Err(e) = state.save(&state_path(app)) {
         log::warn!("update check: remembering the answer failed: {e:#}");
     }
-    Ok(state.newer_than(&current).cloned())
+    Ok(state.newer_than(&current).cloned().map(display_release))
 }
 
 /// The newer release, None = up to date. Why a check failed goes to the log only.
@@ -53,7 +58,10 @@ pub fn known_update(app: AppHandle) -> Option<Release> {
     if !check_on_start(&app) {
         return None;
     }
-    State::load(&state_path(&app)).newer_than(&app.package_info().version.to_string()).cloned()
+    State::load(&state_path(&app))
+        .newer_than(&app.package_info().version.to_string())
+        .cloned()
+        .map(display_release)
 }
 
 /// Check once after starting when 启动时检查更新 is on, at most once a day.

@@ -210,7 +210,7 @@ pub fn diagnostics_text(app: AppHandle, st: State<AppState>) -> String {
     let root = &st.shared.data_dir;
     let mut out = String::new();
     let mut line = |k: &str, v: String| out.push_str(&format!("{k}: {v}\n"));
-    line("KOKATai", format!("{} (Rust + Tauri + Vue)", app.package_info().version));
+    line("KOKATai", format!("{} (Rust + Tauri + Vue)", tai_core::display_version(&app.package_info().version.to_string())));
     line("System", os_version());
     line("WebView2", webview_version());
     line("Data folder", root.display().to_string());

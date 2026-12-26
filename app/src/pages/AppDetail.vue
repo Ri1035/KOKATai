@@ -13,7 +13,7 @@
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { t } from "../i18n";
-import { api, type AppDetail, type AppWindows, type IgnoreState } from "../lib/api";
+import { api, type AppDetail, type AppWindows, type IgnoreState, type TimeBreakdown } from "../lib/api";
 import { displayName } from "../lib/actions";
 import { appCats, colorForCategory } from "../lib/charts";
 import { detailArgs, periodShort, periodWithin } from "../lib/detail";
@@ -79,6 +79,7 @@ const live = computed(() => isLiveRange(rangeOf(sel.value.period, sel.value.anch
 // ------------------------------------------------------------------ data
 const d = ref<AppDetail | null>(null);
 const win = ref<AppWindows | null>(null);
+const breakdown = ref<TimeBreakdown | null>(null);
 const notFound = ref(false);
 const busy = ref(false);
 const ig = ref<IgnoreState | null>(null);
@@ -90,7 +91,11 @@ async function load(silent = false) {
   const t = silent ? undefined : setTimeout(() => my === seq && (busy.value = true), 150);
   try {
     const q = detailArgs(sel.value);
-    const [r, w] = await Promise.all([api.appDetail(id, q), api.appWindows(id, q.start, q.end).catch(() => null)]);
+    const [r, w, bd] = await Promise.all([
+      api.appDetail(id, q),
+      api.appWindows(id, q.start, q.end).catch(() => null),
+      api.timeBreakdown(q.start, q.end, id).catch(() => null),
+    ]);
     if (my !== seq) return;
     lastLoad = Date.now();
     // unused in the opened period (e.g. not this week): show the latest period it was used in, once
@@ -107,6 +112,7 @@ async function load(silent = false) {
     }
     d.value = r;
     win.value = w;
+    breakdown.value = bd;
     notFound.value = false;
   } catch (e) {
     if (my !== seq) return;
@@ -249,7 +255,7 @@ const jumpWord = computed(() => t(`period.back.${period.value === "custom" ? "ye
       <div ref="left" class="lc">
         <template v-if="d">
           <div class="idw" :style="{ height: idH ? idH + 'px' : undefined }">
-            <IdentityCard :app="d.app" :facts="d.facts" :linked="d.linked?.total ?? 0" :ig="ig" :sel="sel" :titled="titled" @changed="onChanged" @cleared="onCleared" />
+            <IdentityCard :app="d.app" :facts="d.facts" :linked="d.linked?.total ?? 0" :breakdown="breakdown" :ig="ig" :sel="sel" :titled="titled" @changed="onChanged" @cleared="onCleared" />
           </div>
           <div class="cow">
             <CoCard :sel="sel" :co="d.co" :apps="d.apps" :busy="busy" />

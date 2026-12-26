@@ -62,6 +62,14 @@ export interface Summary {
   prevAppCount: number;
   top: AppUsage | null;
 }
+export interface TimeBreakdown {
+  totalSeconds: number;
+  activeSeconds: number;
+  stillSeconds: number;
+  lockedSeconds: number;
+  sleepSeconds: number;
+  offSeconds: number;
+}
 export interface WebSummary {
   totalSeconds: number;
   sites: number;
@@ -320,8 +328,10 @@ export interface Config {
     /** Record only the websites in URLWhiteList. */
     IsURLWhiteList: boolean;
     URLWhiteList: string[];
-    /** Minutes without input before counting stops (1–30, default 5). New in 2.0. */
+    /** Minutes without input before entering still time (preset 5 / 15 / 30 / 60, default 30). */
     AwayMinutes: number;
+    /** When true (default), audio playback or exclusive D3D fullscreen keeps the session Active instead of Still. */
+    MediaKeepsActive: boolean;
     /** Extra overlay processes whose foreground time goes to the window below (built-in ones are always on). New in 2.0. */
     OverlayProcessList: string[];
     /** Record window titles (new in 2.0, default true), but only once IsTitleNoticeShown is set. */
@@ -734,6 +744,8 @@ export const api = {
   appUsageInHour: (hour: string) => call<AppUsage[]>("app_usage_in_hour", { hour }),
   appSummary: (start: string, end: string, prevStart: string, prevEnd: string) =>
     call<Summary>("app_summary", { start, end, prevStart, prevEnd }),
+  timeBreakdown: (start: string, end: string, appId?: number) =>
+    call<TimeBreakdown>("time_breakdown", { start, end, appId: appId ?? null }),
   appSeries: (kind: SeriesKind, start: string, end: string, appId?: number) =>
     call<Bucket[]>("app_series", { kind, start, end, appId }),
   categorySeries: (kind: SeriesKind, start: string, end: string) =>
@@ -888,8 +900,9 @@ export const api = {
   exportCategories: (path: string) => call<void>("export_categories", { path }),
   /** `dryRun`: only count what the file would add. */
   importCategories: (path: string, dryRun: boolean) => call<CategoryImport>("import_categories", { path, dryRun }),
-  /** Apply built-in starter categories and rules to existing uncategorized items. `dryRun`: preview only. */
-  applyStarterCategories: (dryRun: boolean) => (dryRun ? call : change)<CategoryImport>("apply_starter_categories", { dryRun }),
+  /** Apply built-in 5-category starter rules. `overwrite`: also re-classify existing categorized items. */
+  applyStarterCategories: (dryRun: boolean, overwrite = false) =>
+    (dryRun ? call : change)<CategoryImport>("apply_starter_categories", { dryRun, overwrite }),
   openPath: (path: string) => call<void>("open_path", { path }),
   openFile: (path: string) => call<void>("open_file", { path }),
   revealInFolder: (path: string) => call<void>("reveal_in_folder", { path }),

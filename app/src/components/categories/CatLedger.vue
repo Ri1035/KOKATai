@@ -31,6 +31,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:kind": [k: CatalogKind];
   open: [catId: number];
+  openUnc: [];
   create: [];
   starter: [];
   edit: [catId: number];
@@ -65,7 +66,9 @@ const matchOf = computed(() => {
   return m;
 });
 const rows = computed(() => (props.page?.rows ?? []).filter((r) => !matchOf.value || matchOf.value.has(r.id)));
-const used = computed(() => rows.value.filter((r) => r.id === 0 || r.period > 0));
+const uncRow = computed(() => (props.page?.rows ?? []).find((r) => r.id === 0));
+const uncCount = computed(() => (uncRow.value ? uncRow.value.members + uncRow.value.sites + uncRow.value.windows : 0));
+const used = computed(() => rows.value.filter((r) => (r.id === 0 ? r.period > 0 : r.period > 0)));
 const idle = computed(() => rows.value.filter((r) => r.id !== 0 && r.period <= 0));
 const tmax = computed(() => Math.max(1, ...(props.page?.rows ?? []).flatMap((r) => [r.period, r.prev])));
 const total = computed(() => props.page?.period ?? 0);
@@ -141,15 +144,21 @@ const rowStyle = computed(() => ({
 <template>
   <section class="led" :class="{ nar: narrow }" :title="tx('cats.list.tip')">
     <div class="lh">
-      <Segmented v-model="kindModel" :options="kindOpts" />
+      <div class="lh-top">
+        <Segmented v-model="kindModel" :options="kindOpts" size="sm" />
+        <div class="lh-btns">
+          <Button size="sm" :variant="noCats ? 'primary' : 'ghost'" :title="tx('cats.starter.btn')" @click="emit('starter')">{{ tx("cats.starter.btnShort") }}</Button>
+          <Button size="sm" icon="plus" @click="emit('create')">{{ tx("cats.list.new") }}</Button>
+        </div>
+      </div>
       <SearchInput v-model="q" class="srch" size="sm" :placeholder="tx(`cats.list.search.${kind}`)" :debounce="120" />
-      <span class="sp" />
-      <Button size="sm" :variant="noCats ? 'primary' : 'ghost'" :title="tx('cats.starter.btn')" @click="emit('starter')">{{ tx("cats.starter.btnShort") }}</Button>
-      <Button size="sm" icon="plus" @click="emit('create')">{{ tx("cats.list.new") }}</Button>
     </div>
     <div class="lsub">
       <span>{{ W.pw }} <b>{{ dur(total) }}</b></span>
       <span><T k="cats.list.covered" :p="{ p: covered }" /></span>
+      <button v-if="uncCount > 0" type="button" class="unc-lnk" @click="emit('openUnc')">
+        {{ tx("cats.list.uncInSettings", { n: uncCount }) }} ›
+      </button>
       <span class="sp" />
       <span class="lg"><i class="lgb" />{{ W.pw }}<i class="lgt" />{{ tx("period.prevHead", { period: W.prev }) }}</span>
     </div>
@@ -253,16 +262,39 @@ const rowStyle = computed(() => ({
   font-size: 12px;
 }
 .lh {
-  height: 40px;
   flex: none;
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 2px;
+}
+.lh-top {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px 0;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.lh-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
 }
 .srch {
-  flex: 0 1 150px;
-  min-width: 60px;
+  width: 100%;
+}
+.unc-lnk {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--primary-text);
+  cursor: pointer;
+}
+.unc-lnk:hover {
+  text-decoration: underline;
 }
 .sp {
   flex: 1;

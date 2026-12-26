@@ -180,7 +180,7 @@ pub fn app_info(app: AppHandle, st: State<AppState>, retry: Option<bool>) -> App
         }
     };
     AppInfo {
-        version: app.package_info().version.to_string(),
+        version: tai_core::display_version(&app.package_info().version.to_string()),
         data_dir: st.shared.data_dir.display().to_string(),
         web_server_running,
         web_error: st.web_error.lock().map(crate::WebError::code),
@@ -260,6 +260,15 @@ pub fn app_summary(st: State<AppState>, start: String, end: String, prev_start: 
         prev_app_count: db.app_count(ps, pe).map_err(e("app_summary"))?,
         top: db.app_usage(s, en, Some(1), 0).map_err(e("app_summary"))?.into_iter().next(),
     })
+}
+
+/// Three-time (`total = active + still`) and off-screen (`locked`, `sleep`, `off`) breakdown.
+#[tauri::command]
+pub fn time_breakdown(st: State<AppState>, start: String, end: String, app_id: Option<i64>) -> R<TimeBreakdown> {
+    shared(&st)
+        .db
+        .time_breakdown(d(&start)?, d(&end)?, app_id)
+        .map_err(e("time_breakdown"))
 }
 
 /// Time series: `kind` = "hour" (start only), "day" (start..end) or "month" (year of start).
@@ -756,10 +765,11 @@ pub fn import_categories(st: State<AppState>, path: String, dry_run: bool) -> R<
     cat_io::import_categories(&shared(&st).db, &file, dry_run).map_err(e("import_categories"))
 }
 
-/// Apply built-in starter categories and rules to existing uncategorized items. `dry_run`: preview only.
+/// Apply built-in 5-category starter packs and rules. `dry_run`: preview only; `overwrite`: also re-classify existing items.
 #[tauri::command(async)]
-pub fn apply_starter_categories(st: State<AppState>, dry_run: bool) -> R<CategoryImport> {
-    cat_io::apply_starter_categories(&shared(&st).db, dry_run).map_err(e("apply_starter_categories"))
+pub fn apply_starter_categories(st: State<AppState>, dry_run: bool, overwrite: Option<bool>) -> R<CategoryImport> {
+    cat_io::apply_starter_categories_with(&shared(&st).db, dry_run, overwrite.unwrap_or(false))
+        .map_err(e("apply_starter_categories"))
 }
 
 /// Read a user-picked text file (list import). Size-limited.
@@ -814,6 +824,7 @@ pub fn show_main(app: AppHandle) {
 
 #[tauri::command]
 pub fn quit(app: AppHandle) {
+    crate::mark_manual_quit();
     if let Some(w) = app.get_webview_window("main") {
         // Read the geometry while the window is still visible (#392); ExitRequested saves it.
         crate::track_geometry(&w.as_ref().window());

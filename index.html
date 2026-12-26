@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KOKATai · 本地优先的 Windows 时间统计工具</title>
+  <meta name="description" content="KOKATai 是一款本地优先、开源免费的 Windows 桌面时间统计工具。自动记录前台应用与浏览器网站，单进程原生 Rust，托盘后台待机仅占 6.1 MB。">
+  <meta property="og:title" content="KOKATai · 本地优先的 Windows 时间统计工具">
+  <meta property="og:description" content="自动记录前台应用与浏览器网站，原生 SVG 图表、全局时间联动、多浏览器扩展监测，数据 100% 保留在本机 SQLite。">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="KOKATai 首页">
+        <img class="brand-icon" src="./assets/icon.png" alt="KOKATai 标志" width="32" height="32">
+        <span class="brand-name">KOKA<span class="brand-accent">Tai</span></span>
+      </a>
+
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#demo">在线预览</a>
+        <a href="#features">核心特性</a>
+        <a href="#extensions">浏览器扩展</a>
+        <a href="#performance">轻快架构</a>
+        <a href="#privacy">本地隐私</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换深浅主题" title="切换深浅主题">
+          <svg class="ico-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="ico-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+        <a class="nav-cta" href="#download">获取 v2.1</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero: Monumental Centered Headline + Wide Interactive Workbench -->
+    <section class="hero">
+      <div class="hero-copy">
+        <h1 class="hero-title">把电脑上的每一分钟，清晰地还给自己</h1>
+        <p class="hero-lead">本地优先的 Windows 时间统计工具。自动记录前台应用与浏览器网页，单进程原生 Rust，托盘后台仅占 6.1 MB。</p>
+        <div class="hero-action">
+          <a class="btn-primary" href="https://github.com/Ri1035/KOKATai/releases/download/v2.1/KOKATai-v2.1-windows-x64-setup.exe">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            下载 Windows 安装包 (v2.1)
+          </a>
+        </div>
+      </div>
+
+      <!-- Wide Live Interactive Workbench (100% synthetic sanitized demo data) -->
+      <div class="workbench-wrap" id="demo">
+        <div class="workbench" role="region" aria-label="KOKATai v2.1 交互式界面预览（演示数据）">
+          <div class="wb-topbar">
+            <div class="wb-left">
+              <img src="./assets/icon.png" alt="" width="20" height="20" class="wb-logo">
+              <span class="wb-brand">KOKATai</span>
+              <span class="wb-rec" aria-label="自动记录状态">
+                <span class="wb-rec-dot"></span>
+                <span>记录中</span>
+              </span>
+              <div class="seg-group" id="wb-density" role="tablist" aria-label="概览视图密度">
+                <button type="button" role="tab" class="seg-btn" data-density="simple" aria-selected="false">简洁</button>
+                <button type="button" role="tab" class="seg-btn active" data-density="full" aria-selected="true">完整</button>
+              </div>
+            </div>
+
+            <div class="seg-group wb-nav" id="wb-tabs" role="tablist" aria-label="功能页面切换">
+              <button type="button" role="tab" class="seg-btn active" data-tab="overview" aria-selected="true">概览</button>
+              <button type="button" role="tab" class="seg-btn" data-tab="details" aria-selected="false">明细</button>
+              <button type="button" role="tab" class="seg-btn" data-tab="categories" aria-selected="false">分类</button>
+              <button type="button" role="tab" class="seg-btn" data-tab="extensions" aria-selected="false">扩展监测</button>
+            </div>
+
+            <div class="wb-right">
+              <div class="seg-group" id="wb-period" role="tablist" aria-label="全局时间范围切换">
+                <button type="button" role="tab" class="seg-btn" data-period="today" aria-selected="false">今天</button>
+                <button type="button" role="tab" class="seg-btn active" data-period="yesterday" aria-selected="true">昨天</button>
+                <button type="button" role="tab" class="seg-btn" data-period="week" aria-selected="false">近 7 天</button>
+              </div>
+              <button class="wb-mini-theme" id="wb-theme-btn" type="button" title="切换预览深浅色" aria-label="切换预览深浅色">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4"></circle>
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="wb-body" id="wb-body">
+            <!-- Rendered interactively by app.js with 100% synthetic sanitized demo data -->
+          </div>
+        </div>
+        <p class="wb-note">以上为可点击交互演示（内置脱敏示例数据）：试着切换「今天 / 昨天 / 近 7 天」「简洁 / 完整」或悬停曲线与走势图。</p>
+      </div>
+    </section>
+
+    <!-- Section 1: Core Capabilities (Asymmetric Editorial Cadence) -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>打开概览，一眼读懂时间结构</h2>
+          <p>无需手动建任务或按计时器。启动后静默记录前台应用与浏览器当前标签页，需要复盘时，所有关键维度都在同一屏幕协同呈现。</p>
+        </div>
+
+        <div class="feature-rows">
+          <article class="feature-row">
+            <div class="feature-text">
+              <h3>全页共享单一时间源，切换范围瞬间联动</h3>
+              <p>无论在概览顶栏点击「昨天 / 今天 / 近 7 天」，还是在日历中选定单日 24 小时或任意跨度，屏幕时间、洞察、分类、热力图、网站树图与应用明细都会同步切换，彻底告别图表各看各的。</p>
+            </div>
+            <div class="feature-visual">
+              <div class="mini-panel">
+                <div class="mini-panel-head">
+                  <span class="mini-title">全局时间状态同步</span>
+                  <span class="mini-meta">单日自动切入 24h 曲线</span>
+                </div>
+                <div class="sync-diagram">
+                  <div class="sync-source">顶栏时间源 · 昨天 24h</div>
+                  <div class="sync-arrow" aria-hidden="true">↓</div>
+                  <div class="sync-targets">
+                    <span>屏幕时间曲线</span>
+                    <span>个人洞察对比</span>
+                    <span>24h 活跃热力</span>
+                    <span>网站矩形树图</span>
+                    <span>应用与网站明细</span>
+                    <span>分类时间占比</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-row feature-row-reverse">
+            <div class="feature-text">
+              <h3>原生 SVG 矢量图表，高分屏放大依然锐利</h3>
+              <p>摒弃笨重的 Canvas 绘图库，概览核心曲线、8 周应用走势与分段分类条均由轻量原生 SVG 与 CSS 构建。悬停任意一条走势线即可高亮聚焦并柔和压暗其余曲线，浅色与深色模式各自调校表面层次。</p>
+            </div>
+            <div class="feature-visual">
+              <div class="mini-panel">
+                <div class="mini-panel-head">
+                  <span class="mini-title">渲染方案对比</span>
+                  <span class="mini-meta">v2.1 简洁概览实测</span>
+                </div>
+                <div class="spec-list">
+                  <div class="spec-item">
+                    <span>概览核心 Canvas 实例</span>
+                    <strong>0 个</strong>
+                  </div>
+                  <div class="spec-item">
+                    <span>默认简洁模式载入卡片</span>
+                    <strong>4 张核心卡</strong>
+                  </div>
+                  <div class="spec-item">
+                    <span>完整模式展开分析维度</span>
+                    <strong>8 张全维度卡</strong>
+                  </div>
+                  <div class="spec-item">
+                    <span>高 DPI 缩放清晰度</span>
+                    <strong>100% 矢量无锯齿</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-row">
+            <div class="feature-text">
+              <h3>一键套用常用分类，绝不覆盖已有归类</h3>
+              <p>内置 7 大应用分类与 6 大网站分类预设及 200 条通配归类规则，覆盖开发、设计、办公、文档、代码托管等常见场景。套用前可先预览命中数量，只补全尚未归类的记录，已自定义好的规则原封不动。</p>
+            </div>
+            <div class="feature-visual">
+              <div class="mini-panel">
+                <div class="mini-panel-head">
+                  <span class="mini-title">预置规则结构示例</span>
+                  <span class="mini-meta">13 组预设 · 200 条通配规则</span>
+                </div>
+                <div class="cat-preview-bars">
+                  <div class="cat-bar-row"><span>开发</span><div class="cat-bar-track"><i style="width:42%;background:#3b82f6"></i></div><strong>42%</strong></div>
+                  <div class="cat-bar-row"><span>浏览与文档</span><div class="cat-bar-track"><i style="width:24%;background:#0ea5e9"></i></div><strong>24%</strong></div>
+                  <div class="cat-bar-row"><span>设计创作</span><div class="cat-bar-track"><i style="width:16%;background:#8b5cf6"></i></div><strong>16%</strong></div>
+                  <div class="cat-bar-row"><span>沟通协作</span><div class="cat-bar-track"><i style="width:12%;background:#16a34a"></i></div><strong>12%</strong></div>
+                  <div class="cat-bar-row"><span>办公与工具</span><div class="cat-bar-track"><i style="width:6%;background:#ff6a2b"></i></div><strong>6%</strong></div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Full-Bleed Obsidian Band — Multi-Browser Extension Detection -->
+    <section class="obsidian-band" id="extensions">
+      <div class="container obsidian-grid">
+        <div class="obsidian-copy">
+          <h2>多浏览器并行追踪，安装状态一眼确认</h2>
+          <p>随程序附带开源 Chromium Manifest V3 扩展。无论你同时使用 Edge、Chrome 还是 Brave，设置页会自动识别「扩展已安装在哪些浏览器」、实时在线状态与当前扩展版本号。</p>
+          <p>网页浏览记录仅通过本机回环地址 <code>ws://127.0.0.1:8908/TaiWebSentry</code> 同步给桌面端；短暂断连或重启软件时，扩展会在本地缓存最多 500 条记录并在恢复后自动补发。</p>
+        </div>
+
+        <div class="telemetry-card" aria-label="多浏览器本地回环连接示意">
+          <div class="telemetry-head">
+            <span>浏览器扩展状态</span>
+            <span class="telemetry-summary">扩展已安装在 Microsoft Edge、Google Chrome</span>
+          </div>
+          <div class="telemetry-stage">
+            <div class="browser-stack">
+              <div class="browser-row is-online">
+                <span class="b-dot"></span>
+                <div class="b-info">
+                  <strong>Microsoft Edge</strong>
+                  <span>已安装 · 实时在线</span>
+                </div>
+                <span class="b-ver">v2.1</span>
+              </div>
+              <div class="browser-row is-online">
+                <span class="b-dot"></span>
+                <div class="b-info">
+                  <strong>Google Chrome</strong>
+                  <span>已安装 · 实时在线</span>
+                </div>
+                <span class="b-ver">v2.1</span>
+              </div>
+              <div class="browser-row is-idle">
+                <span class="b-dot"></span>
+                <div class="b-info">
+                  <strong>Brave</strong>
+                  <span>未检测到扩展 · 支持同协议加载</span>
+                </div>
+                <span class="b-ver">MV3</span>
+              </div>
+            </div>
+
+            <svg class="bus-svg" viewBox="0 0 110 216" fill="none" aria-hidden="true">
+              <path d="M0 36 C48 36, 54 108, 110 108" stroke="rgba(255,255,255,0.14)" stroke-width="2"/>
+              <path d="M0 108 L110 108" stroke="rgba(255,255,255,0.14)" stroke-width="2"/>
+              <path d="M0 180 C48 180, 54 108, 110 108" stroke="rgba(255,255,255,0.10)" stroke-width="2" stroke-dasharray="4 4"/>
+              <path class="bus-flow" d="M0 36 C48 36, 54 108, 110 108" stroke="#22c55e" stroke-width="2.2" stroke-linecap="round"/>
+              <path class="bus-flow bus-flow-delay" d="M0 108 L110 108" stroke="#ff6a2b" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+
+            <div class="loopback-hub">
+              <span class="hub-kicker">本机回环</span>
+              <strong class="hub-port">:8908</strong>
+              <code class="hub-ip">127.0.0.1</code>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Rust + Tauri 2 Performance & Memory Benchmark -->
+    <section class="section" id="performance">
+      <div class="container">
+        <div class="section-head">
+          <h2>原生 Rust 内核，轻到几乎感觉不到存在</h2>
+          <p>后台采集、SQLite 数据库、系统托盘与本地 WebSocket 服务全部编译进单个原生可执行文件。关闭窗口最小化到托盘后自动降低 WebView2 内存优先级并休眠，闲置 3 分钟后主动释放窗口进程。</p>
+        </div>
+
+        <div class="mem-stage">
+          <div class="mem-compare">
+            <div class="mem-row">
+              <div class="mem-label">
+                <strong>常规常驻桌面前端</strong>
+                <span>界面持续常驻后台内存</span>
+              </div>
+              <div class="mem-track">
+                <div class="mem-bar mem-bar-old" style="width: 100%"></div>
+              </div>
+              <div class="mem-num mem-num-old">547.0 MB</div>
+            </div>
+
+            <div class="mem-row mem-row-new">
+              <div class="mem-label">
+                <strong>KOKATai v2.1 托盘待机</strong>
+                <span>单进程 Rust · 闲置自动回收 WebView2</span>
+              </div>
+              <div class="mem-track">
+                <div class="mem-bar mem-bar-new" style="width: 2.2%"></div>
+              </div>
+              <div class="mem-num mem-num-new">6.1 MB <span class="mem-delta">−98.9%</span></div>
+            </div>
+          </div>
+
+          <div class="metric-strip">
+            <div class="metric-col">
+              <strong>6.1 MB</strong>
+              <span>托盘后台实测工作集（私有内存 4.1 MB）</span>
+            </div>
+            <div class="metric-col">
+              <strong>625 ms</strong>
+              <span>简洁视图冷启动直达可交互界面中位数</span>
+            </div>
+            <div class="metric-col">
+              <strong>1 个进程</strong>
+              <span>开机自启直入托盘，零 WebView2 额外进程</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Local-First Privacy Architecture -->
+    <section class="section section-tinted" id="privacy">
+      <div class="container">
+        <div class="section-head">
+          <h2>你的时间数据，只属于你的电脑</h2>
+          <p>KOKATai 没有云端服务器，不要求登录账号，也不内置任何行为统计埋点。你可以随时导出 CSV、体检修复或压缩本地数据库。</p>
+        </div>
+
+        <div class="privacy-grid">
+          <div class="privacy-item">
+            <h3>100% 本地 SQLite 存储</h3>
+            <p>数据库、日志与图标缓存统一保存在本机 <code>%LOCALAPPDATA%\KOKATai</code>。卸载或覆盖升级默认保留历史记录，不丢失任何一天的数据。</p>
+          </div>
+          <div class="privacy-item">
+            <h3>零账号与零遥测上报</h3>
+            <p>打开即用，不采集设备指纹、账号或使用偏好。自动更新检查默认关闭，仅在你主动点击时查询开源 Release 页面。</p>
+          </div>
+          <div class="privacy-item">
+            <h3>细粒度忽略与离开检测</h3>
+            <p>支持按进程名、路径、正则表达式忽略特定软件或网址，也可关闭敏感软件的窗口标题记录；无操作超过设定时长自动暂停计时。</p>
+          </div>
+          <div class="privacy-item">
+            <h3>旧版 Tai 数据无损迁移</h3>
+            <p>支持直接导入旧版 Tai 1.x 或 KOKATai 历史备份（合并或替换），执行导入前自动备份现有数据库，安心切换无后顾之忧。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: Direct Download & SHA-256 Verification -->
+    <section class="section" id="download">
+      <div class="container">
+        <div class="download-box">
+          <div class="download-head">
+            <h2>立即免费获取 KOKATai v2.1</h2>
+            <p>MIT 协议完全开源，适用于 Windows 10 / 11 x64（依赖系统自带 WebView2 Runtime）。</p>
+          </div>
+
+          <div class="seg-group download-tabs" id="dl-tabs" role="tablist" aria-label="安装包格式选择">
+            <button type="button" role="tab" class="seg-btn active" data-pkg="setup" aria-selected="true">Windows 安装包 (推荐)</button>
+            <button type="button" role="tab" class="seg-btn" data-pkg="portable" aria-selected="false">绿色便携版 ZIP</button>
+            <button type="button" role="tab" class="seg-btn" data-pkg="extension" aria-selected="false">浏览器扩展单独包</button>
+          </div>
+
+          <div class="download-panel" id="dl-panel">
+            <div class="dl-main">
+              <div class="dl-meta">
+                <h3 id="dl-name">KOKATai-v2.1-windows-x64-setup.exe</h3>
+                <p id="dl-desc">当前用户目录一键安装，无需管理员权限；内置 Chrome / Edge / Brave 扩展文件夹与图文安装说明，覆盖升级自动保留历史数据。</p>
+              </div>
+              <a class="btn-primary" id="dl-primary" href="https://github.com/Ri1035/KOKATai/releases/download/v2.1/KOKATai-v2.1-windows-x64-setup.exe">
+                从 GitHub Release 下载
+              </a>
+            </div>
+
+            <div class="dl-secondary-row">
+              <span>国内网络可选镜像：</span>
+              <a id="dl-gitee" href="https://gitee.com/Ri1035/KOKATai/releases/tag/v2.1" target="_blank" rel="noopener noreferrer">前往 Gitee Release 下载 v2.1</a>
+              <span class="dl-sep" aria-hidden="true">·</span>
+              <a id="dl-sha-link" href="https://github.com/Ri1035/KOKATai/releases/download/v2.1/KOKATai-v2.1-windows-x64-setup.exe.sha256" target="_blank" rel="noopener noreferrer">查看 .sha256 校验文件</a>
+            </div>
+
+            <div class="verify-cmd">
+              <code id="dl-cmd">Get-FileHash -Algorithm SHA256 .\KOKATai-v2.1-windows-x64-setup.exe</code>
+              <button type="button" class="copy-btn" id="copy-cmd-btn">复制校验命令</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="./assets/icon.png" alt="" width="24" height="24">
+        <span>KOKATai · MIT License</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Ri1035/KOKATai" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+        <a href="https://gitee.com/Ri1035/KOKATai" target="_blank" rel="noopener noreferrer">Gitee 仓库</a>
+        <a href="https://github.com/Ri1035/KOKATai/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">更新日志</a>
+        <a href="https://github.com/Ri1035/KOKATai/releases/latest" target="_blank" rel="noopener noreferrer">历史版本</a>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
